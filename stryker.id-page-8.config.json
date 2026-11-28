@@ -27,5 +27,6 @@
     "fileName": "reports/mutation/id-page-8.json"
   },
   "tempDirName": ".stryker-tmp",
-  "concurrency": 4
+  "concurrency": 4,
+  "dryRunTimeoutMinutes": 15
 }
