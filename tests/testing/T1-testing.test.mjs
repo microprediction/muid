@@ -96,6 +96,13 @@ test('a worker with its own key: the hand-off the page would give it, enrolled a
   assert.deepEqual(JSON.parse(JSON.stringify(open(after.head, 'head').body.revoked)), [a.id])
   assert.equal((await rp.acceptClaim(after, call(), () => {})).ok, true, 'the worker itself is not revoked')
   assert.equal((await rp.acceptClaim(a.records({ url: URL_, data: { n: 2 } }), call(), () => {})).reason, 'revoked')
+  // The owner revokes the hand-off itself, by its delegation's id, as the id page would: the worker's next request
+  // carries a head that lists it, and is refused.
+  const handed = open(w.delegation, 'delegation').id
+  id.revoke(handed)
+  const gone = await request(w, key.secret, { scope: 'put', method: 'POST', url: URL_, data: { n: 3 }, at: NOW }, id.witness)
+  assert.deepEqual(JSON.parse(JSON.stringify(open(gone.head, 'head').body.revoked)), [a.id, handed].sort())
+  assert.equal((await rp.acceptClaim(gone, call(), () => {})).reason, 'revoked')
   // Defaults: the agent is named worker, for an hour from now. The witness is at its own URL and nowhere else.
   const plain = await enrol({ handOff: id.handOff({ subject: key.subject, aud: AUD, scopes: ['put'] }), secret: key.secret, ...id.witness })
   assert.deepEqual([plain.agent, plain.nbf, plain.exp], ['worker', NOW, NOW + 3600])
@@ -215,6 +222,10 @@ test('a test identity designates parties, is recovered, and changes again; the r
   const v = service(id)
   const ok = v.verifyClaim(viaN.records({ url: URL_, at: now }), call({ now }))
   assert.equal(ok.ok, true, JSON.stringify(ok))
+  // The added passkey revokes a delegation by its id, as the owner can from any passkey with authority.
+  const spare = id.agent({ name: 'spare', aud: AUD, scopes: ['put'], passkey: 'n' })
+  id.revoke(spare.id, { at: now, passkey: 'n' })
+  assert.equal(v.verifyClaim(spare.records({ url: URL_, at: now }), call({ now })).reason, 'revoked')
   // Later changes: a passkey added and the parties named again; the recovery is still one the chain went through.
   const before = await id.records()
   id.change({ add: ['p'], parties: ['g', 'h', 'i'], threshold: 2 })
@@ -230,4 +241,6 @@ test('a test identity designates parties, is recovered, and changes again; the r
   s = await state()
   assert.deepEqual([s.recovered, s.authority.includes(n)], [[{ id: r.id, added: [n] }], false])
   assert.equal(v.verifyClaim(viaN.records({ url: URL_, at: now }), call({ now })).ok, false)
+  // A passkey without authority cannot revoke.
+  assert.throws(() => id.revoke(viaN.id, { at: now, passkey: 'n' }), { message: 'muid/testing: the test witness refused the revocation: signer' })
 })
