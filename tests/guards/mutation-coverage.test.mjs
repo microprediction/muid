@@ -79,9 +79,16 @@ async function mutantsOf (file) {
 const unheld = (mutants, ranges) => mutants.filter((m) => !ranges.some((r) => holds(r, m.location)))
 // A mutant as LEFT names it.
 const named = (file, lines) => (m) => [file, m.mutatorName, lines[m.location.start.line].trim()]
-// A part is a CI job, which must end within its 150 minutes. Measured in the nightly run, a mutant of the page took
-// up to 40 seconds and one of the witness about 9: so at most 210 and 500 a part.
-const MOST = { 'id/page.js': 210, 'witness/witness.js': 500 }
+// A part is a CI job, which must end within its 150 minutes. Measured in the run of 2026-11-30, a mutant of the page
+// took up to 70 seconds (those of the recovery code, which only late tests kill) and one of the witness about 9: so
+// at most 120 and 500 a part. A part may hold more only if it cannot be divided: every boundary inside it would split
+// a mutant (the page's show(), 187 mutants in one block, each killed early: that part took 105 minutes).
+const MOST = { 'id/page.js': 120, 'witness/witness.js': 500 }
+// Whether no boundary inside lines a-b (1-based) leaves every mutant whole.
+const indivisible = (mutants, [a, b]) => {
+  for (let c = a; c < b; c++) if (!mutants.some((m) => m.location.start.line + 1 <= c && m.location.end.line + 1 > c)) return false
+  return true
+}
 test('every mutant of a module in parts is mutated by one part, but those reviewed and left; and no part is too long to run', async () => {
   const parts = configs.flatMap((c) => read(c).mutate).filter((e) => fileOf(e) !== e)
   const files = [...new Set(parts.map(fileOf))]
@@ -94,7 +101,7 @@ test('every mutant of a module in parts is mutated by one part, but those review
     left.push(...unheld(mutants, ranges).map(named(f, lines)))
     for (const r of ranges) {
       const n = mutants.filter((m) => !m.ignoreReason && holds(r, m.location)).length
-      assert.ok(n <= MOST[f], `${f}:${r.join('-')}: ${n} mutants, more than ${MOST[f]}: divide it`)
+      assert.ok(n <= MOST[f] || indivisible(mutants, r), `${f}:${r.join('-')}: ${n} mutants, more than ${MOST[f]}: divide it`)
     }
   }
   assert.deepEqual(left, LEFT, 'the mutants in no part are those reviewed and left, each once')
