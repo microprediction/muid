@@ -1231,6 +1231,11 @@ test('signing buttons do nothing before a review; the witness refusing is shown;
     await b.page.click('#join-button')
     await b.page.waitForSelector('#joining:not([hidden])')
     for (const id of ['#identity', '#add-root', '#authorise']) assert.equal(await b.page.isHidden(id), true, `joining: ${id}`)
+    // Each section a joining passkey has no use for hides itself, not only by the fold it sits in, so moving it out of
+    // Advanced or a "Set up" fold cannot offer it (a joining passkey is no recovery party, and signs nothing).
+    for (const id of ['identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'apps', 'safe', 'advanced', 'recovery-more']) {
+      assert.equal(await b.page.$eval('#' + id, (e) => e.hidden), true, `joining hides ${id} itself`)
+    }
     await b.page.evaluate(() => document.getElementById('cosign-sign').click())
     assert.equal(await b.page.textContent('#error'), '')
     const bRoot = await b.page.inputValue('#join-root')
