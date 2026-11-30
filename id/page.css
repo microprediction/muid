@@ -10,3 +10,7 @@ textarea { min-height: 8rem; font-family: ui-monospace, monospace; font-size: 0.
 code, dd { overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
 #error { color: #b00020; }
 @media (prefers-color-scheme: dark) { #error { color: #ff8a80; } }
+button.big { display: block; width: 100%; margin: 1rem 0; padding: 0.9rem; font: inherit; font-size: 1.15rem; }
+summary { cursor: pointer; margin: 0.5rem 0; }
+#apps-list { padding-left: 1.2rem; }
+#apps-list button { margin-left: 0.5rem; }

@@ -17,13 +17,13 @@
 </head>
 <body>
 <main>
-  <h1>Your identity</h1>
+  <h1 id="heading">Your identity</h1>
   <section id="signin" hidden>
     <h2 id="signin-title"></h2>
     <p id="signin-what"></p>
-    <p id="secret-ask" hidden><label><input id="give-secret" type="checkbox" checked> Also give <span id="secret-host"></span> a key of its own, made by your passkey, to lock and unlock your data there. Only it gets this key, and only your passkey can make it.</label></p>
-    <button id="signin-button" type="button"></button>
-    <p id="signin-new" hidden>No passkey of yours was found here. If you are new, <button id="signin-create" type="button">create a passkey</button>. If your passkey is on another device, use it there, or choose it when your browser offers it.</p>
+    <p id="secret-ask" hidden><label><input id="give-secret" type="checkbox" checked> Also give <span id="secret-host"></span> a key, made by your passkey, to lock your data there.</label></p>
+    <button id="signin-button" class="big" type="button"></button>
+    <p id="signin-new" hidden>No passkey here yet. <button id="signin-create" type="button">Create one</button></p>
     <details>
       <summary>Exactly what your passkey signs</summary>
       <dl>
@@ -33,19 +33,21 @@
         <dt>Until</dt><dd id="signin-exp"></dd>
         <dt>Its key</dt><dd id="signin-subject"></dd>
       </dl>
+      <p><button id="signin-more" type="button">Use the full page instead</button></p>
     </details>
-    <p><button id="signin-more" type="button">More options</button></p>
   </section>
   <section id="create" hidden>
-    <p>Your identity is a passkey on this device. Nothing leaves this page until you hand a record to someone.</p>
+    <p>Create your identity with a passkey on this device.</p>
     <label>Name for the passkey <input id="name" autocomplete="off" placeholder="muid identity"></label>
-    <button id="create-button" type="button">Create an identity</button>
-    <p id="request-waiting" hidden>An application has asked you to authorise it. Create your identity first; what it asks is shown next.</p>
-    <h2>Already have an identity?</h2>
-    <p>If its passkey is on this device (it came with your account, or this browser's data was cleared), open it. Its id is shown on any device where it is open.</p>
-    <label>The identity <input id="open-identity" autocomplete="off" spellcheck="false"></label>
-    <button id="open-button" type="button">Open it with your passkey</button>
-    <p>Or, to add this device to an identity you already have: <button id="join-button" type="button">Create a passkey to join</button></p>
+    <button id="create-button" class="big" type="button">Create your identity</button>
+    <p id="request-waiting" hidden>An app asked to act for you. Create your identity first.</p>
+    <details>
+      <summary>Already have an identity?</summary>
+      <p>If its passkey is on this device, open it by its id, shown on any device where it is open.</p>
+      <label>The identity <input id="open-identity" autocomplete="off" spellcheck="false"></label>
+      <button id="open-button" type="button">Open it with your passkey</button>
+      <p>Or add this device to it: <button id="join-button" type="button">Create a passkey to join</button></p>
+    </details>
   </section>
   <section id="joining" hidden>
     <p>Give this passkey's root record to a device of the identity, and add it there:</p>
@@ -83,11 +85,6 @@
       <button id="recover-sign" type="button">Sign with your passkey</button>
     </div>
   </section>
-  <section id="identity" hidden>
-    <p>Identity <code id="identity-id"></code></p>
-    <p id="pending" hidden>Not yet registered with the witness. <button id="register-retry" type="button">Retry</button></p>
-    <details><summary>Root record</summary><textarea id="root-text" readonly></textarea></details>
-  </section>
   <section id="recovery-notice" hidden>
     <h2>A recovery of this identity is under way</h2>
     <p>Its recovery parties asked the witness, on <span id="notice-at"></span>, for a change to this identity, which may replace its passkeys. Unless it is cancelled, it takes effect on <span id="notice-matures"></span>.</p>
@@ -101,6 +98,69 @@
     <p id="notice-incoming" hidden>This passkey is the one it makes the identity's. Until then it can do nothing here, and any passkey the identity has now can cancel it.</p>
   </section>
   <p id="notice-unchecked" hidden>The witness could not be asked whether a recovery of this identity is under way. <button id="notice-retry" type="button">Ask again</button></p>
+  <section id="identity" hidden>
+    <p>Open on this device.</p>
+    <p id="pending" hidden>Not yet registered with the witness. <button id="register-retry" type="button">Retry</button></p>
+  </section>
+  <section id="apps" hidden>
+    <h2>Apps that can act for you</h2>
+    <ul id="apps-list"></ul>
+    <p id="apps-none">None yet.</p>
+  </section>
+  <section id="safe" hidden>
+    <h2>Keep your identity safe</h2>
+    <details id="safe-device">
+      <summary>Add another device</summary>
+  <section id="add-root" hidden>
+    <p>Open this page on your phone or other computer, choose to join, and paste here what it shows.</p>
+    <label>Its root record <textarea id="new-root" spellcheck="false"></textarea></label>
+    <button id="add-review" type="button">Review</button>
+    <div id="add-panel" hidden>
+      <p>Your passkey will sign exactly this change:</p>
+      <dl>
+        <dt>Adds the root</dt><dd id="add-added"></dd>
+        <dt>Its fingerprint</dt><dd><code id="add-fingerprint"></code> — sign only if the joining device shows the same</dd>
+        <dt>Epoch</dt><dd id="add-epoch"></dd>
+        <dt>Recovery parties after it</dt><dd id="add-recovery"></dd>
+      </dl>
+      <button id="add-sign" type="button">Sign with your passkey</button>
+    </div>
+    <textarea id="add-handoff" readonly hidden aria-label="Give this to the other device to co-sign"></textarea>
+  </section>
+    </details>
+    <details id="safe-recovery">
+      <summary>Set up recovery</summary>
+  <section id="recovery" hidden>
+    <p>People you trust who, together, can give you back your identity if you lose every device. Now: <span id="recovery-now">not known</span>.</p>
+    <details><summary>How it works</summary><p>Each gives you a recovery card from this page on their own device. A party that signs a recovery shows who it is for good, even if the recovery is cancelled: after one, ask your parties for new recovery cards and designate them again.</p></details>
+    <label>Their recovery cards, one on each line (1 to 3) <textarea id="party-cards" spellcheck="false"></textarea></label>
+    <label>Days a recovery waits before it takes effect <input id="recovery-days" type="number" value="14" min="3" max="90"></label>
+    <button id="designate-review" type="button">Review</button>
+    <button id="undesignate-review" type="button">Review ending the designation</button>
+    <div id="designate-panel" hidden>
+      <p>Your passkey will sign exactly this change:</p>
+      <dl>
+        <dt>Recovery parties after it</dt><dd id="designate-recovery"></dd>
+        <dt>Roots after it</dt><dd id="designate-roots"></dd>
+        <dt>Epoch</dt><dd id="designate-epoch"></dd>
+      </dl>
+      <div id="designate-proofs-part">
+        <p>That many of these parties, acting together, can replace your passkeys once the wait has passed. If you do nothing for the whole wait, the identity is theirs. Any one of your passkeys can cancel a recovery while it waits, and so can anyone who has one of them.</p>
+        <p>First each party shows that it holds its passkey. Give each this code, and paste what each gives back, one on each line: <code id="designate-code"></code></p>
+        <label>What they gave back <textarea id="designate-proofs" spellcheck="false"></textarea></label>
+      </div>
+      <button id="designate-sign" type="button">Sign with your passkey</button>
+    </div>
+    <textarea id="designate-handoff" readonly hidden aria-label="Give this to your other passkeys to co-sign"></textarea>
+  </section>
+    </details>
+  </section>
+  <details id="advanced" hidden>
+    <summary>Advanced</summary>
+    <section id="identity-detail">
+      <p>Identity <code id="identity-id"></code></p>
+      <details><summary>Root record</summary><textarea id="root-text" readonly></textarea></details>
+    </section>
   <section id="authorise" hidden>
     <h2>Authorise a worker</h2>
     <p>A worker is an application or agent that acts for you. It shows you its key; you say here what it may do, where, and for how long, sign with your passkey, and give it back the line this page then shows. That is all an application needs from this page.</p>
@@ -138,45 +198,7 @@
     </div>
     <div id="renew-handoffs" hidden></div>
   </section>
-  <section id="add-root" hidden>
-    <h2>Add a passkey on another device</h2>
-    <p>Optional. A second passkey, on a phone or another computer, so that losing this device does not lose your identity. Open this page there, choose to join, and paste here the record it shows.</p>
-    <label>Its root record <textarea id="new-root" spellcheck="false"></textarea></label>
-    <button id="add-review" type="button">Review</button>
-    <div id="add-panel" hidden>
-      <p>Your passkey will sign exactly this change:</p>
-      <dl>
-        <dt>Adds the root</dt><dd id="add-added"></dd>
-        <dt>Its fingerprint</dt><dd><code id="add-fingerprint"></code> — sign only if the joining device shows the same</dd>
-        <dt>Epoch</dt><dd id="add-epoch"></dd>
-        <dt>Recovery parties after it</dt><dd id="add-recovery"></dd>
-      </dl>
-      <button id="add-sign" type="button">Sign with your passkey</button>
-    </div>
-    <textarea id="add-handoff" readonly hidden aria-label="Give this to the other device to co-sign"></textarea>
-  </section>
-  <section id="recovery" hidden>
-    <h2>Recovery parties</h2>
-    <p>Optional. People or services you trust who, together, can replace this identity's passkeys if you lose them all. Each gives you a recovery card from this page on their own device. A party that signs a recovery shows who it is for good, even if the recovery is cancelled: after one, ask your parties for new recovery cards and designate them again. Designated now: <span id="recovery-now">not known</span>.</p>
-    <label>Their recovery cards, one on each line (1 to 3) <textarea id="party-cards" spellcheck="false"></textarea></label>
-    <label>Days a recovery waits before it takes effect <input id="recovery-days" type="number" value="14" min="3" max="90"></label>
-    <button id="designate-review" type="button">Review</button>
-    <button id="undesignate-review" type="button">Review ending the designation</button>
-    <div id="designate-panel" hidden>
-      <p>Your passkey will sign exactly this change:</p>
-      <dl>
-        <dt>Recovery parties after it</dt><dd id="designate-recovery"></dd>
-        <dt>Roots after it</dt><dd id="designate-roots"></dd>
-        <dt>Epoch</dt><dd id="designate-epoch"></dd>
-      </dl>
-      <div id="designate-proofs-part">
-        <p>That many of these parties, acting together, can replace your passkeys once the wait has passed. If you do nothing for the whole wait, the identity is theirs. Any one of your passkeys can cancel a recovery while it waits, and so can anyone who has one of them.</p>
-        <p>First each party shows that it holds its passkey. Give each this code, and paste what each gives back, one on each line: <code id="designate-code"></code></p>
-        <label>What they gave back <textarea id="designate-proofs" spellcheck="false"></textarea></label>
-      </div>
-      <button id="designate-sign" type="button">Sign with your passkey</button>
-    </div>
-    <textarea id="designate-handoff" readonly hidden aria-label="Give this to your other passkeys to co-sign"></textarea>
+  <section id="recovery-more" hidden>
     <h3>Check that your parties still hold their passkeys</h3>
     <p>With their cards above, give each this code and paste what each gives back. It is new on each visit and after each check, so only what they sign now counts: <code id="recheck-code"></code></p>
     <label>What they gave back <textarea id="recheck-proofs" spellcheck="false"></textarea></label>
@@ -224,6 +246,7 @@
       <button id="rescue-sign" type="button">Sign with your passkey</button>
     </div>
   </section>
+  </details>
   <p id="request-unread" role="alert" hidden>An application sent you here, but what it asked is not something this page can read, so nothing was filled in. Go back to it and try again.</p>
   <p id="status" role="status"></p>
   <p id="error" role="alert"></p>

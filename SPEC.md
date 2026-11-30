@@ -1063,6 +1063,13 @@ its own), and a registration or a co-signature the witness took marks only the r
 - The witness hard-codes its issuers and their signing-key endpoints, follows no discovery redirect, and uses a
   distinct redirect URI per provider (GitHub returns no `iss`).
 
+**The home.** With no request, the page shows its everyday actions alone, without hex: the apps that can act for
+you (the remembered workers, one for each key, each with Remove), and, under closed folds, adding a device and
+designating recovery parties. Remove signs a root's revocation of the worker's key (R9: every delegation to it is
+refused from the witness's next head on), sends it to the witness, and forgets the worker here. The identity id, the
+root record, authorising a worker by its key, renewal, checking and co-signing for parties, and acting as a party are
+under Advanced, closed.
+
 **An identity opened where its passkey is.** A passkey may reach a device whose page has never held its root: one
 synced by the platform's password manager, or a browser whose data was cleared. Given the identity's id, the page
 asks the platform for any passkey of this site to sign the identity's possession value (`possessionId`, which is no
@@ -1071,8 +1078,9 @@ those of its current membership, whose key made that assertion, with the credent
 same root of the same identity, not a new one: nothing is submitted, and nothing waits. A passkey that is none of the
 identity's opens nothing. The assertion is then discarded.
 
-**The sign-in view.** One arriving with a request is shown the request alone: who asks, what it may do in words,
-the exact fields under a fold, and one button; the rest of the page is under More options. A recovery under notice
+**The sign-in view.** One arriving with a request is shown the request alone: one line in words (the agent's name,
+the host of its return address, each scope by its last dot-separated part with hyphens as spaces, and how long), one
+button, and the exact fields under a closed fold, which also holds the way to the full page. A recovery under notice
 is still said. With an identity stored here, the button reviews and signs (one prompt). With none, it first asks the
 platform for any passkey of this site, over a fresh value that is no record's id, and looks for the identity that
 passkey is the first root of: an ECDSA signature gives its public key up to two candidates, each key a root id, each

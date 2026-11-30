@@ -38,7 +38,8 @@ test('an identity made at the served page authorises a worker whose request a re
     await page.waitForFunction(() => document.getElementById('status').textContent === 'Registered with the witness.')
     const identity = await page.textContent('#identity-id')
 
-    // The worker's key, typed into the page; what the page hands back, given to the worker.
+    // The worker's key, typed into the page under Advanced; what the page hands back, given to the worker.
+    await page.click('#advanced > summary')
     const key = newKey()
     const aud = 'https://node.example'
     await page.fill('#agent', 'drive')

@@ -612,3 +612,12 @@ test('the identity a passkey is the first root of, from its assertion alone: fou
   const der = new p256.Signature(noPoint, 1n).toBytes('der')
   assert.deepEqual(firstRootIdentities({ authenticatorData: ad, clientDataJSON: cdj, signature: der }, RP_ID), [])
 })
+
+test('a revocation names what it revokes and when, sealed as the witness opens it', () => {
+  const identity = 'a1'.repeat(32)
+  const target = 'b2'.repeat(32)
+  const r = records.revocation({ identity, target, at: 1_800_000_000 })
+  assert.deepEqual(r.body, { identity, target, at: 1_800_000_000 })
+  const o = envelope.open(envelope.wrap(r.payload, {}), 'revocation')
+  assert.deepEqual([o.id, JSON.parse(JSON.stringify(o.body))], [r.id, { at: 1_800_000_000, identity, target }])
+})

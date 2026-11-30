@@ -57,7 +57,7 @@ after(async () => {
 // One browser for the file: each test's devices are contexts of it, each with its own storage and authenticator,
 // closed when the test ends. Launching one for every test was most of what a test cost.
 let shared
-async function open ({ init } = {}) {
+async function open ({ init, closed = false } = {}) {
   const holder = {}
   const keys = [{ key: WITNESS, nbf: 0, exp: 4_000_000_000 }]
   const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys })
@@ -103,6 +103,10 @@ async function open ({ init } = {}) {
     if (FAIL_FAST) context.setDefaultTimeout(WAIT)
     await activate(context)
     await context.addInitScript(COUNT_ANSWERS)
+    // The page keeps all but its everyday actions behind closed disclosures (Advanced, Already have an identity?,
+    // Exactly what your passkey signs). These tests drive those actions, so each device opens them all as it loads;
+    // the tests of what is shown by default open with `closed`.
+    if (!closed) await context.addInitScript(OPEN_DETAILS)
     if (init !== undefined) await context.addInitScript(init)
     const page = watched(await context.newPage())
     const cdp = await context.newCDPSession(page)
@@ -135,6 +139,8 @@ async function open ({ init } = {}) {
   return { site, browser, ...first, device, tab, problems, collect, keys, clock, witnessGet, witnessPost, svc: real, refusing, outage, gate, advance: (s) => { offset += s },
     close: async () => { await collect(); await end() } }
 }
+
+const OPEN_DETAILS = () => document.addEventListener('DOMContentLoaded', () => { for (const d of document.querySelectorAll('details')) d.open = true })
 
 // The page's store (SPEC §7) read and written directly: IndexedDB, with no notice to any tab, as a tab not yet told
 // of a change finds it. `held` gives a key's value (null if absent); `hold` sets it; `drop` removes it.
@@ -516,7 +522,7 @@ test('a page whose storage a newer version of the page has taken withdraws what 
     assert.equal(raised, 'raised')
     await t.page.waitForFunction(() => document.getElementById('error').textContent !== '')
     assert.equal(await t.page.textContent('#error'), 'A newer version of this page has taken its storage, or the browser has cleared it: reload this page.')
-    const offered = async () => { for (const id of ['create', 'identity', 'authorise', 'renew', 'add-root', 'joining', 'pending', 'review-panel', 'handoff']) assert.equal(await t.page.isHidden('#' + id), true, id) }
+    const offered = async () => { for (const id of ['create', 'identity', 'authorise', 'renew', 'add-root', 'joining', 'pending', 'review-panel', 'handoff', 'apps', 'safe', 'advanced', 'recovery-more']) assert.equal(await t.page.isHidden('#' + id), true, id) }
     await offered()
     await t.page.evaluate(() => globalThis.answer())
     await tasks(t.page) // the passkey answered before it was held: what follows the answer runs within the page's tasks
@@ -4256,7 +4262,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
       await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' })
     })
     await app(t.context)
-    const SECTIONS = ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'signin']
+    const SECTIONS = ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'signin', 'apps', 'safe', 'advanced', 'recovery-more', 'heading']
     const visible = async (page) => (await Promise.all(SECTIONS.map(async (id) => (await page.isHidden('#' + id)) ? null : id))).filter((x) => x !== null)
     const answered = async (page, state) => {
       await page.waitForURL((u) => u.origin === 'https://app.example')
@@ -4269,9 +4275,9 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     // A newcomer: the view says who asks and what for, in words, and offers one button; nothing else of the page.
     await go(t.page, request)
     assert.deepEqual(await visible(t.page), ['signin'])
-    assert.equal(await t.page.textContent('#signin-title'), 'app.example asks to act for you')
-    assert.equal(await t.page.textContent('#signin-what'), 'It will be able to store.ref, store.blob at node.example, under the name drive, for 7 days, and nothing else. You sign in with a passkey: the one you already have for this page, or a new one.')
-    assert.equal(await t.page.textContent('#signin-button'), 'Continue with a passkey')
+    assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 7 days.')
+    assert.equal(await t.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
+    assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
     assert.deepEqual(await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f))), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
     // No passkey for this site here: said, with the way to make one.
     await t.page.click('#signin-button')
@@ -4292,8 +4298,9 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
 
     // The same device again: the button says so, and one passkey prompt signs.
     await go(t.page, { ...request, state: 'S-2', days: 1 })
-    assert.equal(await t.page.textContent('#signin-button'), 'Sign in with your passkey')
-    assert.equal(await t.page.textContent('#signin-what'), 'It will be able to store.ref, store.blob at node.example, under the name drive, for 1 day, and nothing else.')
+    assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
+    assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 1 day.')
+    assert.equal(await t.page.textContent('#signin-what'), '')
     assert.equal(await t.page.textContent('#signin-exp'), '1 day from when you sign')
     await t.page.click('#signin-button')
     await answered(t.page, 'S-2')
@@ -4304,7 +4311,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await app(b.context)
     await b.cdp.send('WebAuthn.addCredential', { authenticatorId: b.authenticatorId, credential: credentials[0] })
     await go(b.page, { ...request, state: 'S-3' })
-    assert.equal(await b.page.textContent('#signin-button'), 'Continue with a passkey')
+    assert.equal(await b.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
     // The witness not answering while the identity is looked for: said, and nothing kept.
     t.outage('down')
     await b.page.click('#signin-button')
@@ -4332,7 +4339,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await drop(e.page, 'root')
     await go(e.page, { ...request, state: 'S-4' })
     await e.page.click('#signin-button')
-    await errorIs(e.page, 'The identity of that passkey was not found. If it was added to an identity on another device, choose More options and open that identity by its id.')
+    await errorIs(e.page, 'The identity of that passkey was not found. If it was added to an identity on another device, choose Use the full page instead, under Exactly what your passkey signs, and open that identity by its id.')
     assert.equal(await e.page.isHidden('#signin-new'), false)
     assert.equal(await held(e.page, 'root'), null)
 
@@ -4345,7 +4352,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await u.page.click('#create-button')
     await u.page.waitForSelector('#pending:not([hidden])')
     await go(u.page, { ...request, state: 'S-U' })
-    assert.equal(await u.page.textContent('#signin-button'), 'Sign in with your passkey')
+    assert.equal(await u.page.textContent('#signin-what'), '')
     await u.page.click('#signin-button')
     await errorIs(u.page, 'the witness refused the root: unavailable')
     await idle(u.page)
@@ -4358,8 +4365,9 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     const j = await t.device()
     await j.page.click('#join-button')
     await j.page.waitForSelector('#joining:not([hidden])')
+    assert.deepEqual(await visible(j.page), ['joining', 'heading'], 'a joining passkey is shown the join alone')
     await go(j.page, { ...request, state: 'S-J' })
-    assert.equal(await j.page.textContent('#signin-button'), 'Continue with a passkey')
+    assert.equal(await j.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
     await j.page.click('#signin-button')
     await errorIs(j.page, 'This passkey is joining an identity and can sign nothing until that change has settled.')
     assert.equal(new URL(j.page.url()).origin, t.site.origin)
@@ -4380,9 +4388,81 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
 
     // More options: the whole page, as it is without the view, the request waiting for an identity.
     await f.page.click('#signin-more')
-    assert.deepEqual(await visible(f.page), ['create', 'request-waiting'])
+    assert.deepEqual(await visible(f.page), ['create', 'request-waiting', 'heading'])
     assert.equal(arrivals.length, 4, 'one answer for each sign-in, none for the others')
     assert.deepEqual(t.problems.filter((p) => !/status of (404|503)/.test(p)), [])
+  } finally { await t.close() }
+})
+
+test('plain by default: a request shows one action in words and no hex; home lists the apps, keeps the rest behind Advanced, and Remove revokes', { timeout: 180_000 }, async () => {
+  const t = await open({ closed: true })
+  try {
+    const rpId = 'localhost'
+    const request = { v: 1, agent: 'chatgpt', subject: SUBJECT, aud: 'https://node.example', scopes: ['paperstream.read', 'paperstream.suggest-edits'], days: 7, return: 'https://app.example/connect/', state: 'S-1' }
+    await t.context.route('https://app.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
+    // What a person sees: the visible text, the visible controls, and which disclosures are open.
+    const seen = (page) => page.evaluate(() => ({
+      text: document.body.innerText,
+      actions: [...document.querySelectorAll('button, input, textarea, summary')].filter((e) => e.checkVisibility()).map((e) => e.tagName === 'SUMMARY' ? 'summary: ' + e.textContent : e.id),
+      open: [...document.querySelectorAll('details')].filter((d) => d.open).length
+    }))
+    const HEX = /[0-9a-f]{16}/
+    await t.page.goto('about:blank') // a fragment alone would not load the page again
+    await t.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(request)).toString('base64url'))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    let s = await seen(t.page)
+    assert.deepEqual(s.actions, ['signin-button', 'summary: Exactly what your passkey signs'], 'one action, and what it signs behind a closed link')
+    assert.equal(s.open, 0)
+    assert.doesNotMatch(s.text, HEX)
+    assert.equal(await t.page.textContent('#signin-title'), 'chatgpt (via app.example) wants to read and suggest edits, for 7 days.')
+    assert.equal(await t.page.isHidden('#heading'), true)
+    await t.page.click('#signin-button')
+    await t.page.waitForSelector('#signin-new:not([hidden])')
+    await t.page.click('#signin-create')
+    await t.page.waitForURL((u) => u.origin === 'https://app.example')
+    const back = JSON.parse(Buffer.from(t.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
+    const h = JSON.parse(back.handOff)
+
+    // Home: who you are, the apps that can act for you, keeping it safe; no hex, and Advanced closed.
+    await t.page.goto(t.site.origin + '/id/')
+    await t.page.waitForSelector('#apps:not([hidden])')
+    s = await seen(t.page)
+    assert.doesNotMatch(s.text, HEX)
+    assert.equal(s.open, 0)
+    assert.deepEqual(s.actions, ['', 'summary: Add another device', 'summary: Set up recovery', 'summary: Advanced'], 'Remove, and three closed links')
+    assert.equal(await t.page.textContent('#apps-list'), 'chatgpt · https://node.example Remove')
+    assert.equal(await t.page.isHidden('#apps-none'), true)
+    assert.equal(await t.page.isHidden('#identity-id'), true, 'the identity id is under Advanced')
+
+    // The worker consents and is logged; a claim it signs is accepted, until Remove revokes its key.
+    const r = await held(t.page, 'root')
+    const d = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
+    const text = envelope.wrap(h.payload, { root: h.root, subject: hex(ed25519.sign(Buffer.concat([Buffer.from('muid/v1/accept\n'), Buffer.from(d.id, 'hex')]), WORKER)) })
+    const { logged } = await t.witnessPost('/v1/delegations', { identity: r.identity, text })
+    const v = verifierModule.verifier({ rpId, origin: t.site.origin, audience: 'https://node.example', witnessKeys: t.keys, skew: 60,
+      maxLifetime: 2_592_000, maxStaleness: 86_400, maxClaimAge: 300 })
+    const claimed = async () => {
+      const now = Math.floor(Date.now() / 1000)
+      const { payload } = envelope.seal('claim', { delegation: d.id, scope: 'paperstream.read', htm: 'GET', htu: 'https://node.example/papers', at: now, data: {} })
+      const claim = envelope.wrap(payload, { signature: hex(ed25519.sign(envelope.signedBytes(payload), WORKER)) })
+      const { head } = await t.witnessGet(`/v1/identities/${r.identity}/head`)
+      return v.verifyClaim({ claim, delegation: text, root: r.text, head, logged }, { now, scope: 'paperstream.read', method: 'GET', url: 'https://node.example/papers', revoked: [] })
+    }
+    const before = await claimed()
+    assert.equal(before.ok, true, JSON.stringify(before))
+    // The witness refusing: said, and the app stays listed.
+    t.refusing(true)
+    await t.page.click('#apps-list button')
+    await errorIs(t.page, 'the witness refused the revocation: test')
+    assert.equal(await t.page.textContent('#apps-list'), 'chatgpt · https://node.example Remove')
+    t.refusing(false)
+    await t.page.click('#apps-list button')
+    await statusIs(t.page, 'chatgpt can no longer act for you.')
+    assert.equal(await t.page.textContent('#apps-list'), '')
+    assert.equal(await t.page.isHidden('#apps-none'), false)
+    assert.deepEqual(await held(t.page, 'workers').then((w) => w.workers), [])
+    assert.equal((await claimed()).reason, 'revoked')
+    assert.deepEqual(t.problems.filter((p) => !/status of 422/.test(p)), [])
   } finally { await t.close() }
 })
 
@@ -4502,9 +4582,9 @@ test('a request for several audiences: all shown, one passkey prompt signs a del
       assert.deepEqual([Object.keys(back), back.state], [['v', 'state', 'handOffs'], state])
       return back.handOffs.map((line) => JSON.parse(line))
     }
-    // The view names every audience, in the request's order.
+    // The view says what it may do in words; what it signs names every audience, in the request's order.
     await go(request)
-    assert.equal(await t.page.textContent('#signin-what'), 'It will be able to store.blob at store-b.example and store-a.example, under the name drive, for 2 days, and nothing else. You sign in with a passkey: the one you already have for this page, or a new one.')
+    assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to blob, for 2 days.')
     assert.equal(await t.page.textContent('#signin-aud'), AUDS.join(' '))
     await t.page.click('#signin-button')
     await t.page.waitForSelector('#signin-new:not([hidden])')
