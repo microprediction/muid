@@ -3969,11 +3969,12 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     assert.deepEqual([await g.page.textContent('#rescue-removed'), await g.page.textContent('#rescue-added'), await g.page.textContent('#rescue-roots'), await g.page.textContent('#rescue-recovery')], ['none', 'none', owned.join(' '), 'none'])
     assert.equal(await g.page.textContent('#rescue-wait'), '3 days after enough parties have signed, unless a passkey the identity has now cancels it')
     assert.doesNotMatch(await g.page.textContent('#rescue-panel'), /replaced/)
-    // A change to two passkeys: each is shown, the roots apart and the fingerprints apart.
-    const two = [...owned, nId]
+    // A change to two passkeys: each is shown, the roots apart and the fingerprints apart (roots in ascending order).
+    const two = [...owned, nId].sort()
     await g.page.fill('#rescue-request', envelope.seal('membership', { ...partyOnly, roots: two }).payload)
     await g.page.click('#rescue-review')
-    await g.page.waitForSelector('#rescue-panel:not([hidden])')
+    await g.page.waitForFunction(() => !document.getElementById('rescue-panel').hidden || document.getElementById('error').textContent !== '')
+    assert.equal(await g.page.textContent('#error'), '', 'a change to two passkeys is shown')
     assert.deepEqual([await g.page.textContent('#rescue-roots'), await g.page.textContent('#rescue-fingerprints')], [two.join(' '), two.map(pageRecords.fingerprint).join(', ')])
     await g.page.fill('#rescue-request', request)
     await g.page.click('#rescue-review')
