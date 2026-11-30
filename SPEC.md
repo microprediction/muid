@@ -744,9 +744,13 @@ Inside a record nothing is passed over (F2).
   witness, so whoever stores them cannot make one up; that is what sets this apart from a receipt (C2), the receiving
   service's own word. Residual: `at` is the signer's own (as above), so whoever comes to hold a delegate's subject key
   can sign claims dated anywhere in its delegation's window, after it has lapsed too: at most `maxLifetime` after the
-  delegation's `nbf`. A checker that must narrow this also takes a fresh head (R9) and refuses a past claim whose
-  delegation, subject key or agent is revoked now: revocations are kept for good (R10), so an owner who revokes a key
-  once leaked ends what its past claims can show.
+  delegation's `nbf`. A checker that must narrow this refuses a past claim whose delegation, subject key or agent
+  is revoked now. A head is not the list for this: it names only revocations of delegations still live (R9), so a
+  revocation leaves heads once what it names has expired. The witness's records are: their `revocations` hold every
+  revocation it keeps, and a revocation by subject key or agent, or of a delegation id given without that delegation,
+  is kept for the life of the identity (decision 12). So an owner who revokes a leaked key by the key ends what its
+  past claims can show; the checker reads each revocation's `target` from the records (refusing if they cannot be
+  fetched). That a revocation in the list is genuine need not be checked for this: a false one can only refuse.
 - **C2 RECEIPTS (research/witness-tlog.md §5a):** a claim proves authority only while its delegation is
   live. A **receipt** `{ service, identity, delegation, claim, at }` makes an accepted claim attributable after that:
   signed by the receiving service's Ed25519 key (`sig = { signature, service }`, `service` that key in hex), it states
@@ -1245,7 +1249,10 @@ is the demo's limit, by design, and no property of the core or the adapter depen
    of its delegation — and a root may hold at most 12 (5 × 12 < 64), as certificate transparency logs and ACME
    authorities limit each submitter. Without the quota, anyone who briefly holds one root could file 65 revocations
    and stop the identity's heads for good; with it, one stolen root fills only its own 12. Entries still never lapse
-   early, so honest accumulation over many roots can still reach 64: that is what (c) removes. Rejected: (a) — keep
+   early, so honest accumulation over many roots can still reach 64: that is what (c) removes. When (c) lands, it must
+   still keep a revocation by subject key or agent, and of a delegation id given without that delegation, for as long
+   as a claim under what it names can be checked after the fact (C1): dropping it once every delegation it names has
+   expired would let those delegations' past claims count again. Rejected: (a) — keep
    a revocation while the membership current when it was revoked, or its pending successor, has authority — because
    W0 lets the owner sign a change and the delegations under it in one prompt, so a delegation can exist under a
    membership before it is anchored, and no change of membership bounds what a revocation can affect; and dropping a
