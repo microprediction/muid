@@ -1223,9 +1223,31 @@ test('signing buttons do nothing before a review; the witness refusing is shown;
     // A fresh page shows only creation.
     for (const id of ['#identity', '#add-root', '#authorise', '#joining']) assert.equal(await t.page.isHidden(id), true, id)
     const a = await createIdentity(t.page)
-    for (const id of ['#sign', '#add-sign']) {
-      await t.page.evaluate((x) => document.querySelector(x).click(), id)
-      assert.equal(await t.page.textContent('#error'), '', `${id} before any review`)
+    // Every signing button, pressed by a script while hidden with nothing to sign, does nothing: asks no passkey, says
+    // nothing, and throws nothing.
+    // Whatever the error line says at any moment is kept, since a later withdrawal clears it.
+    await idle(t.page)
+    await t.page.evaluate(() => {
+      globalThis.said = []
+      new MutationObserver(() => { const s = document.getElementById('error').textContent; if (s !== '') globalThis.said.push(s) })
+        .observe(document.getElementById('error'), { childList: true, characterData: true, subtree: true })
+    })
+    const k = await answers(t.page)
+    const seen = t.problems.length
+    // A click inside a hidden part is stopped before any handler hears it; each handler also does nothing with nothing
+    // to sign, so a button shown so (its hidden parts shown by a script) does nothing either.
+    for (const shown of [false, true]) {
+      for (const id of ['#sign', '#add-sign', '#designate-sign', '#recovery-cosign-sign', '#recover-sign', '#rescue-sign', '#proof-sign', '#notice-cancel']) {
+        await t.page.evaluate(([x, shown]) => {
+          const b = document.querySelector(x)
+          const hidden = []
+          for (let e = b; e !== null; e = e.parentElement) if (shown && e.hidden) { hidden.push(e); e.hidden = false }
+          b.click()
+          for (const e of hidden) e.hidden = true
+        }, [id, shown])
+        await idle(t.page)
+        assert.deepEqual([await t.page.evaluate(() => globalThis.said), await answers(t.page), t.problems.slice(seen)], [[], k, []], `${id} before any review (shown: ${shown})`)
+      }
     }
     const b = await t.device()
     await b.page.click('#join-button')
@@ -3919,6 +3941,14 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     await go()
     await idle(g.page)
     assert.deepEqual([await g.page.isHidden('#rescue-panel'), await g.page.textContent('#error')], [true, ''])
+    // Nor a late refusal of the one withdrawn.
+    const refused = await holdNext(g.page, `**${path}`)
+    await g.page.click('#rescue-review')
+    const late = await refused()
+    await g.page.fill('#rescue-card', ' ')
+    await late(REFUSED)
+    await idle(g.page)
+    assert.deepEqual([await g.page.isHidden('#rescue-panel'), await g.page.textContent('#error')], [true, ''], 'a late refusal of a withdrawn review')
     await g.page.click('#rescue-review')
     await g.page.waitForSelector('#rescue-panel:not([hidden])')
     assert.equal(await g.page.textContent('#error'), '')
@@ -3939,6 +3969,12 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     assert.deepEqual([await g.page.textContent('#rescue-removed'), await g.page.textContent('#rescue-added'), await g.page.textContent('#rescue-roots'), await g.page.textContent('#rescue-recovery')], ['none', 'none', owned.join(' '), 'none'])
     assert.equal(await g.page.textContent('#rescue-wait'), '3 days after enough parties have signed, unless a passkey the identity has now cancels it')
     assert.doesNotMatch(await g.page.textContent('#rescue-panel'), /replaced/)
+    // A change to two passkeys: each is shown, the roots apart and the fingerprints apart.
+    const two = [...owned, nId]
+    await g.page.fill('#rescue-request', envelope.seal('membership', { ...partyOnly, roots: two }).payload)
+    await g.page.click('#rescue-review')
+    await g.page.waitForSelector('#rescue-panel:not([hidden])')
+    assert.deepEqual([await g.page.textContent('#rescue-roots'), await g.page.textContent('#rescue-fingerprints')], [two.join(' '), two.map(pageRecords.fingerprint).join(', ')])
     await g.page.fill('#rescue-request', request)
     await g.page.click('#rescue-review')
     await g.page.waitForSelector('#rescue-panel:not([hidden])')
@@ -3968,6 +4004,7 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     t.refusing(false)
     await g.page.click('#rescue-sign')
     await statusIs(g.page, 'Signed. The recovery is under notice once enough parties, and any passkey it adds, have signed.')
+    assert.equal(await g.page.textContent('#error'), '', 'the refusal before is not left standing')
     assert.equal(await signCount(g), gSigns + 5)
     assert.equal((await current()).recovering, null, 'the new passkey has yet to sign')
 
