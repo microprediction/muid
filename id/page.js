@@ -5,7 +5,7 @@
 // record and the credential id are kept in this browser only. The workers it authorised are remembered here too, so
 // that one assertion renews up to eight of them at once (decision 3).
 import { openStore } from './store.js'
-import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
+import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
 
 const $ = (id) => document.getElementById(id)
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content
@@ -146,6 +146,19 @@ function listWorkers () {
     return element('li', element('label', box, ` ${w.agent} at ${w.aud}: ${w.scopes.join(' ')} `, element('code', w.subject)), forget)
   }))
 }
+// The home's list: the apps that can act for you, one for each worker key (its agent, and where it acts), each with
+// a Remove that revokes the key at the witness.
+function listApps () {
+  const keys = [...new Set(workers.map((w) => w.subject))]
+  $('apps-list').replaceChildren(...keys.map((subject) => {
+    const mine = workers.filter((w) => w.subject === subject)
+    const remove = element('button', 'Remove')
+    remove.type = 'button'
+    remove.addEventListener('click', () => removeApp(mine[0].agent, subject))
+    return element('li', `${mine[0].agent} · ${mine.map((w) => w.aud).join(', ')} `, remove)
+  }))
+  $('apps-none').hidden = keys.length > 0
+}
 
 // SPEC §8: root registration and every root-signed action happen in a top-level window. The deployment's headers
 // refuse framing; framed anyway, the page shows nothing to act on.
@@ -167,7 +180,9 @@ function show () {
   $('recovery').hidden = root === null || joining
   $('party').hidden = root === null || joining
   $('renew').hidden = root === null || joining || workers.length === 0
+  for (const id of ['apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = root === null || joining
   listWorkers()
+  listApps()
   $('pending').hidden = !unregistered()
   $('request-waiting').hidden = request === null // inside the creation section, shown only with no root
   $('request').hidden = request === null || root === null || joining
@@ -226,14 +241,15 @@ const host = (origin) => new URL(origin).host
 function signinView (joining) {
   const on = request !== null && !full
   $('signin').hidden = !on
+  $('heading').hidden = on
   if (!on) return
-  for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request']) $(id).hidden = true
-  $('signin-title').textContent = `${host(request.from)} asks to act for you`
+  for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
+  // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
-  const at = new Intl.ListFormat('en', { type: 'conjunction' }).format(audiencesOf(request).map(host))
-  $('signin-what').textContent = `It will be able to ${request.scopes.join(', ')} at ${at}, under the name ${request.agent}, for ${days}, and nothing else.` +
-    (root === null || joining ? ' You sign in with a passkey: the one you already have for this page, or a new one.' : '')
-  $('signin-button').textContent = root === null || joining ? 'Continue with a passkey' : 'Sign in with your passkey'
+  const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
+  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en', { type: 'conjunction' }).format(words)}, for ${days}.`
+  $('signin-what').textContent = root === null || joining ? 'You use your passkey for this page, or make one.' : ''
+  $('signin-button').textContent = 'Allow with your passkey'
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
   $('signin-scopes').textContent = [...new Set(request.scopes)].sort().join(' ')
@@ -246,6 +262,11 @@ function fail (e) {
 }
 
 // The witness service: a record submitted, or the records it holds for the identity.
+// A root's revocation, at the witness: heads it signs from then on list what it names.
+async function revoke (identity, text) {
+  const r = await (await fetch(WITNESS + 'v1/revocations', { method: 'POST', body: JSON.stringify({ identity, text }) })).json()
+  if (!r.ok) throw new Error(`the witness refused the revocation: ${r.reason}`)
+}
 async function submit (identity, type, text, root) {
   const r = await (await fetch(WITNESS + 'v1/records', { method: 'POST', body: JSON.stringify({ identity, type, text, root }) })).json()
   if (!r.ok) throw new Error(`the witness refused the ${type}: ${r.reason}`)
@@ -546,7 +567,7 @@ async function discover () {
     if (await keepRoot(null, () => ({ ...r, credential: b64u(a.rawId), joining: false, registered: true })) && taken(r, records)) answered.set(askedOf(r), records)
     return
   }
-  throw new Error('The identity of that passkey was not found. If it was added to an identity on another device, choose More options and open that identity by its id.')
+  throw new Error('The identity of that passkey was not found. If it was added to an identity on another device, choose Use the full page instead, under Exactly what your passkey signs, and open that identity by its id.')
 }
 // What the page says of a recovery of the root held: the notice's record, that the witness could not be asked, or nothing.
 const told = () => isFor(unchecked) ? 'unchecked' : isFor(noticed) ? noticed.state.recovering.record : null
@@ -776,6 +797,25 @@ $('notice-cancel').addEventListener('click', async () => {
   } catch (e) { if (mine()) fail(e) }
 })
 $('notice-retry').addEventListener('click', notice)
+
+// Remove, on the home's list: the passkey signs a revocation of the app's worker key, so that every delegation to it
+// is refused from the witness's next head on, and the page stops renewing it. Sent only for the root it was signed for.
+async function removeApp (agent, subject) {
+  withdraw()
+  $('error').textContent = ''
+  $('status').textContent = '' // what is said next is said of this signing
+  const r = root
+  const ours = () => same(root, r)
+  try {
+    const v = revocation({ identity: r.identity, target: subject, at: Math.floor(Date.now() / 1000) })
+    const a = await sign([v.id])
+    if (!ours()) return
+    await revoke(r.identity, rootSigned(v.payload, r.id, a))
+    if (!ours()) return
+    if (await keepWorkers((list) => list.filter((w) => w.subject !== subject)) !== 'saved') return
+    $('status').textContent = `${agent} can no longer act for you.`
+  } catch (e) { if (ours()) fail(e) }
+}
 
 // R11, designating: the parties' cards and the wait make a membership change with the same roots, shown from its
 // payload (I4). Before it is signed each party shows that it holds its passkey (SPEC §8); what they give back is
@@ -1007,7 +1047,7 @@ if (REFUSAL === undefined) {
     // cleared it): whatever is open is withdrawn, and the page offers nothing more until it is loaded again.
     store = await openStore('muid', () => {
       withdraw()
-      for (const id of ['create', 'identity', 'authorise', 'renew', 'add-root', 'joining', 'pending', 'recovery-notice', 'notice-unchecked', 'recovery', 'party', 'signin']) $(id).hidden = true
+      for (const id of ['create', 'identity', 'authorise', 'renew', 'add-root', 'joining', 'pending', 'recovery-notice', 'notice-unchecked', 'recovery', 'party', 'signin', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
       REFUSAL = 'A newer version of this page has taken its storage, or the browser has cleared it: reload this page.'
       show()
     })

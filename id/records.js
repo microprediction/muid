@@ -496,6 +496,12 @@ export function cancel ({ identity, state }) {
   return { body, ...seal('cancel', body) }
 }
 
+// A root's revocation of what `target` names (a worker's key: every delegation to it), from `at` (R9).
+export function revocation ({ identity, target, at }) {
+  const body = { identity, target, at }
+  return { body, ...seal('revocation', body) }
+}
+
 // When the recovery under notice matures unless cancelled: the notice's time and the designation's window.
 export const maturesAt = (state) => state.recovering.at + state.recovery.window
 
