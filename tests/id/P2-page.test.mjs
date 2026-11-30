@@ -1223,14 +1223,41 @@ test('signing buttons do nothing before a review; the witness refusing is shown;
     // A fresh page shows only creation.
     for (const id of ['#identity', '#add-root', '#authorise', '#joining']) assert.equal(await t.page.isHidden(id), true, id)
     const a = await createIdentity(t.page)
-    for (const id of ['#sign', '#add-sign']) {
-      await t.page.evaluate((x) => document.querySelector(x).click(), id)
-      assert.equal(await t.page.textContent('#error'), '', `${id} before any review`)
+    // Every signing button, pressed by a script while hidden with nothing to sign, does nothing: asks no passkey, says
+    // nothing, and throws nothing.
+    // Whatever the error line says at any moment is kept, since a later withdrawal clears it.
+    await idle(t.page)
+    await t.page.evaluate(() => {
+      globalThis.said = []
+      new MutationObserver(() => { const s = document.getElementById('error').textContent; if (s !== '') globalThis.said.push(s) })
+        .observe(document.getElementById('error'), { childList: true, characterData: true, subtree: true })
+    })
+    const k = await answers(t.page)
+    const seen = t.problems.length
+    // A click inside a hidden part is stopped before any handler hears it; each handler also does nothing with nothing
+    // to sign, so a button shown so (its hidden parts shown by a script) does nothing either.
+    for (const shown of [false, true]) {
+      for (const id of ['#sign', '#add-sign', '#designate-sign', '#recovery-cosign-sign', '#recover-sign', '#rescue-sign', '#proof-sign', '#notice-cancel']) {
+        await t.page.evaluate(([x, shown]) => {
+          const b = document.querySelector(x)
+          const hidden = []
+          for (let e = b; e !== null; e = e.parentElement) if (shown && e.hidden) { hidden.push(e); e.hidden = false }
+          b.click()
+          for (const e of hidden) e.hidden = true
+        }, [id, shown])
+        await idle(t.page)
+        assert.deepEqual([await t.page.evaluate(() => globalThis.said), await answers(t.page), t.problems.slice(seen)], [[], k, []], `${id} before any review (shown: ${shown})`)
+      }
     }
     const b = await t.device()
     await b.page.click('#join-button')
     await b.page.waitForSelector('#joining:not([hidden])')
     for (const id of ['#identity', '#add-root', '#authorise']) assert.equal(await b.page.isHidden(id), true, `joining: ${id}`)
+    // Each section a joining passkey has no use for hides itself, not only by the fold it sits in, so moving it out of
+    // Advanced or a "Set up" fold cannot offer it (a joining passkey is no recovery party, and signs nothing).
+    for (const id of ['identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'apps', 'safe', 'advanced', 'recovery-more']) {
+      assert.equal(await b.page.$eval('#' + id, (e) => e.hidden), true, `joining hides ${id} itself`)
+    }
     await b.page.evaluate(() => document.getElementById('cosign-sign').click())
     assert.equal(await b.page.textContent('#error'), '')
     const bRoot = await b.page.inputValue('#join-root')
@@ -2530,12 +2557,18 @@ test('renewal: a worker another tab remembers or forgets is followed here; a joi
     // A passkey still joining another identity has no authority to renew with: remembered workers are not offered.
     const d = await t.device()
     await seed(d.page, [stored(1)])
+    // Nor, with no root at all, is there anything to renew with. The section hides itself, not only by its fold.
+    const renewHides = async (why) => assert.deepEqual([await d.page.isHidden('#renew'), await d.page.$eval('#renew', (e) => e.hidden)], [true, true], why)
+    await d.page.reload() // the remembered workers read as the page loads
+    await d.page.waitForSelector('#create:not([hidden])')
+    await idle(d.page)
+    await renewHides('no root')
     await d.page.click('#join-button')
     await d.page.waitForSelector('#joining:not([hidden])')
-    assert.equal(await d.page.isHidden('#renew'), true)
+    await renewHides('joining')
     await d.page.reload()
     await d.page.waitForSelector('#joining:not([hidden])')
-    assert.equal(await d.page.isHidden('#renew'), true)
+    await renewHides('joining, loaded again')
     assert.deepEqual(t.problems, [])
   } finally {
     await t.close()
@@ -2839,7 +2872,12 @@ test('a recovery under notice is shown on load with when it takes effect; one pr
     // button does nothing and breaks nothing.
     const onlyCreation = async (why) => {
       await t.page.waitForSelector('#create:not([hidden])')
-      for (const id of ['identity', 'joining', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'recovery-notice', 'notice-unchecked']) assert.equal(await t.page.isHidden('#' + id), true, `${id}: ${why}`)
+      for (const id of ['recovery-notice', 'notice-unchecked']) assert.equal(await t.page.isHidden('#' + id), true, `${id}: ${why}`)
+      // Each section hides itself, not only by the fold it sits in (Advanced, a "Set up" fold), so a section moved out
+      // of one is still not offered with no root.
+      for (const id of ['identity', 'joining', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'apps', 'safe', 'advanced', 'recovery-more']) {
+        assert.equal(await t.page.$eval('#' + id, (e) => e.hidden), true, `${id} hides itself: ${why}`)
+      }
     }
     await change(t.page, 'root', null)
     await onlyCreation('no root, a notice in hand')
@@ -3903,6 +3941,14 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     await go()
     await idle(g.page)
     assert.deepEqual([await g.page.isHidden('#rescue-panel'), await g.page.textContent('#error')], [true, ''])
+    // Nor a late refusal of the one withdrawn.
+    const refused = await holdNext(g.page, `**${path}`)
+    await g.page.click('#rescue-review')
+    const late = await refused()
+    await g.page.fill('#rescue-card', ' ')
+    await late(REFUSED)
+    await idle(g.page)
+    assert.deepEqual([await g.page.isHidden('#rescue-panel'), await g.page.textContent('#error')], [true, ''], 'a late refusal of a withdrawn review')
     await g.page.click('#rescue-review')
     await g.page.waitForSelector('#rescue-panel:not([hidden])')
     assert.equal(await g.page.textContent('#error'), '')
@@ -3923,6 +3969,13 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     assert.deepEqual([await g.page.textContent('#rescue-removed'), await g.page.textContent('#rescue-added'), await g.page.textContent('#rescue-roots'), await g.page.textContent('#rescue-recovery')], ['none', 'none', owned.join(' '), 'none'])
     assert.equal(await g.page.textContent('#rescue-wait'), '3 days after enough parties have signed, unless a passkey the identity has now cancels it')
     assert.doesNotMatch(await g.page.textContent('#rescue-panel'), /replaced/)
+    // A change to two passkeys: each is shown, the roots apart and the fingerprints apart (roots in ascending order).
+    const two = [...owned, nId].sort()
+    await g.page.fill('#rescue-request', envelope.seal('membership', { ...partyOnly, roots: two }).payload)
+    await g.page.click('#rescue-review')
+    await g.page.waitForFunction(() => !document.getElementById('rescue-panel').hidden || document.getElementById('error').textContent !== '')
+    assert.equal(await g.page.textContent('#error'), '', 'a change to two passkeys is shown')
+    assert.deepEqual([await g.page.textContent('#rescue-roots'), await g.page.textContent('#rescue-fingerprints')], [two.join(' '), two.map(pageRecords.fingerprint).join(', ')])
     await g.page.fill('#rescue-request', request)
     await g.page.click('#rescue-review')
     await g.page.waitForSelector('#rescue-panel:not([hidden])')
@@ -3952,6 +4005,7 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     t.refusing(false)
     await g.page.click('#rescue-sign')
     await statusIs(g.page, 'Signed. The recovery is under notice once enough parties, and any passkey it adds, have signed.')
+    assert.equal(await g.page.textContent('#error'), '', 'the refusal before is not left standing')
     assert.equal(await signCount(g), gSigns + 5)
     assert.equal((await current()).recovering, null, 'the new passkey has yet to sign')
 
@@ -4463,6 +4517,90 @@ test('plain by default: a request shows one action in words and no hex; home lis
     assert.deepEqual(await held(t.page, 'workers').then((w) => w.workers), [])
     assert.equal((await claimed()).reason, 'revoked')
     assert.deepEqual(t.problems.filter((p) => !/status of 422/.test(p)), [])
+  } finally { await t.close() }
+})
+
+test('Remove: withdraws a review and what was said; revokes now, that app only; for another root nothing is sent, kept or said', { timeout: 180_000 }, async () => {
+  const t = await open()
+  try {
+    const rpId = 'localhost'
+    const a = await createIdentity(t.page)
+    await authoriseAndSign(t.page, { agent: 'w1', subject: workerPub(1) })
+    await authoriseAndSign(t.page, { agent: 'w2', subject: workerPub(2) })
+    const removeOf = (agent) => t.page.locator('#apps-list li', { hasText: agent + ' · ' }).locator('button')
+    const path = `/v1/identities/${a.identity}/records`
+    const revocations = async () => (await t.witnessGet(path)).revocations ?? []
+
+    // Pressed with a review open and something said: the review is withdrawn, and what was said goes with it.
+    await authorise(t.page, { agent: 'w3', subject: workerPub(3) })
+    await t.page.waitForSelector('#review-panel:not([hidden])')
+    await t.page.evaluate(() => { document.getElementById('status').textContent = 'said before' })
+    t.refusing(true)
+    await removeOf('w1').click()
+    await errorIs(t.page, 'the witness refused the revocation: test')
+    assert.deepEqual([await t.page.isHidden('#review-panel'), await t.page.textContent('#status')], [true, ''])
+    t.refusing(false)
+
+    // Revoked at the time it is pressed, in seconds; only that app's workers are forgotten.
+    const from = Math.floor(Date.now() / 1000)
+    await removeOf('w1').click()
+    await statusIs(t.page, 'w1 can no longer act for you.')
+    const [text] = await revocations()
+    const { body } = envelope.open(text, 'revocation')
+    assert.equal(body.target, workerPub(1))
+    assert.ok(body.at >= from && body.at <= Math.floor(Date.now() / 1000), `at ${body.at}`)
+    assert.deepEqual((await held(t.page, 'workers')).workers.map((w) => w.subject), [workerPub(2)])
+    assert.equal(await t.page.textContent('#apps-list'), 'w2 · https://app.example Remove')
+
+    // Another tab stores another root while the passkey is asked: what it signs is not sent, and a refusal not said.
+    const mine = await held(t.page, 'root')
+    const secret = Uint8Array.from(createHash('sha256').update('P2 remove other').digest())
+    const y = envelope.wrap(envelope.seal('root', { pub: hex(p256.getPublicKey(secret, false)), rp_id: rpId }).payload)
+    const other = { credential: mine.credential, identity: rootModule.identityOf(rootModule.checkRoot(y, { rpId }).id), text: y, registered: true }
+    const holdPasskey = (refuse) => t.page.evaluate((refuse) => {
+      const get = navigator.credentials.get.bind(navigator.credentials)
+      globalThis.asked = new Promise((resolve) => {
+        navigator.credentials.get = (o) => new Promise((resolve2, reject) => {
+          navigator.credentials.get = get
+          globalThis.answer = () => refuse ? reject(new Error('a late refusal')) : get(o).then(resolve2, reject)
+          resolve()
+        })
+      })
+    }, refuse)
+    const swapped = async () => {
+      await changeHeard(t.page, 'root', other)
+      await t.page.waitForFunction((id) => document.getElementById('identity-id').textContent === id, other.identity)
+    }
+    const restore = async () => {
+      await changeHeard(t.page, 'root', mine)
+      await t.page.waitForFunction((id) => document.getElementById('identity-id').textContent === id, a.identity)
+      await t.page.waitForSelector('#apps-list li')
+    }
+    for (const refuse of [false, true]) {
+      await holdPasskey(refuse)
+      await removeOf('w2').click()
+      await t.page.evaluate(() => globalThis.asked)
+      await swapped()
+      await t.page.evaluate(() => globalThis.answer())
+      await idle(t.page)
+      assert.deepEqual([await t.page.textContent('#error'), await t.page.textContent('#status')], ['', ''], `refused: ${refuse}`)
+      assert.equal((await revocations()).length, 1, `nothing sent (refused: ${refuse})`)
+      await restore()
+    }
+    // Another root stored while the witness is asked: the app is not forgotten here, and nothing is said.
+    const n = await answers(t.page)
+    const release = t.gate()
+    await removeOf('w2').click()
+    await t.page.waitForFunction((n) => globalThis.passkeyAnswers > n, n)
+    // As another tab would, while the witness holds the revocation unanswered (no channel waited on: the page's
+    // answer to the change asks the gated witness too).
+    await change(t.page, 'root', other)
+    await t.page.waitForFunction((id) => document.getElementById('identity-id').textContent === id, other.identity)
+    release()
+    await idle(t.page)
+    assert.deepEqual([await t.page.textContent('#error'), await t.page.textContent('#status')], ['', ''])
+    assert.deepEqual((await held(t.page, 'workers')).workers.map((w) => w.subject), [workerPub(2)], 'still remembered')
+    assert.equal((await revocations()).length, 2, 'what was signed for the identity was sent before the root changed')
   } finally { await t.close() }
 })
 
