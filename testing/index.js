@@ -34,8 +34,8 @@ const secretFor = (...names) => sha256(utf8(names.join('\n')))
 
 // An identity with one root, registered with a witness of its own. `seed` names it: the same seed gives the same
 // keys. `clock` gives the time, in seconds, wherever a time is not passed.
-//   { identity, root, rootText, verifier, head(at), agent(options), handOff(options), witness: { url, witness, fetch },
-//     passkey(name), change(options), recover(options), advance(at), records() }
+//   { identity, root, rootText, verifier, head(at), agent(options), handOff(options), revoke(target, { at, passkey }),
+//     witness: { url, witness, fetch }, passkey(name), change(options), recover(options), advance(at), records() }
 // Its membership changes as the id page would change it (R1–R11): `change` and `recover` hand records to the witness,
 // which anchors, gives notice, says a recovery matured and settles only when `advance` brings its clock there.
 // `verifier` is the part of a verifier's configuration that this identity and its witness fix: spread it into
@@ -153,6 +153,14 @@ export function testIdentity ({ seed = 'muid testing', rpId = 'id.test', origin 
     return JSON.stringify({ payload: d.payload, root: assertion([d.id]) })
   }
 
+  // The owner revokes the delegation whose id is `target` (a hand-off's, say), by the first root or the passkey named
+  // `passkey`: heads signed from `at` on list it. Given the delegation, the witness lets the revocation lapse with it.
+  function revokeBy (target, signer, at, delegation) {
+    const r = seal('revocation', { identity, target, at })
+    entry = { held: taken(w.revoke(entry.held, wrap(r.payload, { root: signer, assertion: assertion([r.id], signer) }), at, delegation), 'the revocation').held }
+  }
+  const revoke = (target, { at = clock(), passkey: by } = {}) => revokeBy(target, by === undefined ? root : passkey(by).root, at)
+
   // A worker authorised for `aud` with `scopes`, by the first root or the passkey named `passkey` (one with authority
   // in the current membership): its delegation, logged by the witness, and its signed claims.
   //   { id, name, subject, agentId, delegation, logged, claim(options), records(options), revoke(at) }
@@ -178,14 +186,11 @@ export function testIdentity ({ seed = 'muid testing', rpId = 'id.test', origin 
     const signerText = signer === root ? rootText : passkey(by).rootText
     const records = (options) => ({ claim: claim(options), delegation, root: signerText, head: head(options.headAt), logged: logging.logged })
     // The owner revokes this delegation: heads signed from `at` on list it.
-    const revoke = (at = clock()) => {
-      const r = seal('revocation', { identity, target: d.id, at })
-      entry = { held: taken(w.revoke(entry.held, wrap(r.payload, { root: signer, assertion: assertion([r.id], signer) }), at, delegation), 'the revocation').held }
-    }
-    return { id: d.id, name, subject, agentId: agentIdOf(identity, name), delegation, logged: logging.logged, claim, records, revoke }
+    return { id: d.id, name, subject, agentId: agentIdOf(identity, name), delegation, logged: logging.logged, claim, records,
+      revoke: (at = clock()) => revokeBy(d.id, signer, at, delegation) }
   }
 
-  return { identity, root, rootText, verifier: { rpId, origin, witnessKeys, skew, maxLifetime }, head, agent, handOff, witness: { url, witness: url, fetch: fetchWitness },
+  return { identity, root, rootText, verifier: { rpId, origin, witnessKeys, skew, maxLifetime }, head, agent, handOff, revoke, witness: { url, witness: url, fetch: fetchWitness },
     passkey: (name) => { const k = passkey(name); return { root: k.root, rootText: k.rootText } }, change, recover, advance, records }
 }
 
