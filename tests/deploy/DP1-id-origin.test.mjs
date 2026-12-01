@@ -19,13 +19,13 @@ const hex = (b) => Buffer.from(b).toString('hex')
 const dir = () => mkdtempSync(join(tmpdir(), 'muid-id-origin-'))
 const quiet = { log: () => {} }
 const local = (data, more = {}) => configuration({ MUID_ORIGIN: 'http://localhost:8080', MUID_DATA: data, MUID_PORT: '0', ...more })
-const meta = (html, name) => new RegExp(`<meta name="${name}" content="([^"]*)">`).exec(html)[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&')
+const meta = (html, name) => new RegExp(`<meta name="${name}" content="([^"]*)">`).exec(html)[1].replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&amp;', '&')
 
 test('the configuration: an origin and a data directory are required, and every value is checked', () => {
   assert.deepEqual(configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d' }),
-    { origin: 'https://id.example.org', rpId: 'id.example.org', data: '/d', port: 8080, host: '127.0.0.1', logUrl: undefined, contestWindow: 259_200, tick: 60 })
-  assert.deepEqual(configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d', MUID_RP_ID: 'example.org', MUID_PORT: '9000', MUID_HOST: '::1', MUID_LOG_URL: 'http://127.0.0.1:2025/', MUID_CONTEST_WINDOW: '60', MUID_TICK: '5' }),
-    { origin: 'https://id.example.org', rpId: 'example.org', data: '/d', port: 9000, host: '::1', logUrl: 'http://127.0.0.1:2025/', contestWindow: 60, tick: 5 })
+    { origin: 'https://id.example.org', rpId: 'id.example.org', data: '/d', port: 8080, host: '127.0.0.1', logUrl: undefined, contestWindow: 259_200, tick: 60, apps: {} })
+  assert.deepEqual(configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d', MUID_RP_ID: 'example.org', MUID_PORT: '9000', MUID_HOST: '::1', MUID_LOG_URL: 'http://127.0.0.1:2025/', MUID_CONTEST_WINDOW: '60', MUID_TICK: '5', MUID_APPS: '{"notes":"Notes (notes.example.org)"}' }),
+    { origin: 'https://id.example.org', rpId: 'example.org', data: '/d', port: 9000, host: '::1', logUrl: 'http://127.0.0.1:2025/', contestWindow: 60, tick: 5, apps: { notes: 'Notes (notes.example.org)' } })
   assert.equal(configuration({ MUID_ORIGIN: 'http://localhost:8080', MUID_DATA: '/d' }).rpId, 'localhost')
   const refused = (env, message) => assert.throws(() => configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d', ...env }), { message }, JSON.stringify(env))
   refused({ MUID_ORIGIN: undefined }, 'MUID_ORIGIN is required')
@@ -40,6 +40,8 @@ test('the configuration: an origin and a data directory are required, and every 
     refused({ MUID_CONTEST_WINDOW: n }, 'MUID_CONTEST_WINDOW must be a whole number of seconds, at least 1')
     refused({ MUID_TICK: n }, 'MUID_TICK must be a whole number of seconds, at least 1')
   }
+  assert.deepEqual(configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d', MUID_APPS: '' }).apps, {}, 'empty is none')
+  for (const apps of ['x', '[]', '["a"]', 'null', '1', '"a"', '{"a":1}', '{"a":""}', '{"a":"A","b":null}', '{"a":{}}']) refused({ MUID_APPS: apps }, 'MUID_APPS must be a JSON object of agent to name')
 })
 
 test('the page is served with its configuration, with what it imports, unframeable; nothing else is', async () => {
@@ -55,11 +57,12 @@ test('the page is served with its configuration, with what it imports, unframeab
     const html = await page.text()
     assert.deepEqual([meta(html, 'muid-rp-id'), meta(html, 'muid-origin'), meta(html, 'muid-witness')], ['localhost', 'http://localhost:8080', '/witness/'])
     assert.deepEqual(JSON.parse(meta(html, 'muid-witness-keys')), s.witnessKeys)
+    assert.deepEqual(JSON.parse(meta(html, 'muid-apps')), {})
     assert.equal(s.witnessKeys.length, 1)
     assert.match(s.witnessKeys[0].key, /^[0-9a-f]{64}$/)
     assert.equal(await (await fetch(s.url + '/id/index.html')).text(), html)
     // The page's own Content-Security-Policy is the file's, untouched but for the three meta tags.
-    assert.equal(html.replace(/<meta name="muid-(rp-id|origin|witness-keys)" content="[^"]*">/g, ''), readFileSync(new URL('../../id/index.html', import.meta.url), 'utf8').replace(/<meta name="muid-(rp-id|origin|witness-keys)" content="[^"]*">/g, ''))
+    assert.equal(html.replace(/<meta name="muid-(rp-id|origin|witness-keys|apps)" content="[^"]*">/g, ''), readFileSync(new URL('../../id/index.html', import.meta.url), 'utf8').replace(/<meta name="muid-(rp-id|origin|witness-keys|apps)" content="[^"]*">/g, ''))
     for (const [path, type] of [['/id/page.js', 'text/javascript'], ['/id/page.css', 'text/css'], ['/src/verifier.js', 'text/javascript'], ['/node_modules/@noble/curves/ed25519.js', 'text/javascript']]) {
       const r = await fetch(s.url + path)
       assert.deepEqual([r.status, r.headers.get('content-type')], [200, type], path)
@@ -77,6 +80,16 @@ test('the page is served with its configuration, with what it imports, unframeab
     assert.equal((await fetch(s.url + '/id/page.js', { method: 'POST', body: 'x' })).status, 404)
     assert.equal(said.some((line) => line.includes(s.witnessKeys[0].key)), true, 'the keys to pin are said at start')
     assert.equal(said.some((line) => line.includes('in memory')), true, 'and that the log is in memory')
+  } finally { await s.close() }
+})
+
+test("the apps' names are written into the page as text: quotes and markup in them stay inside the attribute", async () => {
+  const apps = { notes: 'Notes "<b>x</b>" & \'co\'', '"><script>': '<script>alert(1)</script>' }
+  const s = await start(local(dir(), { MUID_APPS: JSON.stringify(apps) }), quiet)
+  try {
+    const html = await (await fetch(s.url + '/id/')).text()
+    assert.deepEqual(JSON.parse(meta(html, 'muid-apps')), apps)
+    assert.doesNotMatch(html, /<b>|<script>/)
   } finally { await s.close() }
 })
 
