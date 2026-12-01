@@ -146,8 +146,13 @@ function listWorkers () {
     return element('li', element('label', box, ` ${w.agent} at ${w.aud}: ${w.scopes.join(' ')} `, element('code', w.subject)), forget)
   }))
 }
-// The home's list: the apps that can act for you, one for each worker key (its agent, and where it acts), each with
-// a Remove that revokes the key at the witness.
+// The deployment's names for the apps it knows (its muid-apps meta tag: a JSON object of agent to name), never a
+// requesting page's. Any other app is named by its agent and its audiences' hosts; the full audiences are under Advanced.
+const APPS = (() => { try { const a = JSON.parse(meta('muid-apps')); return typeof a === 'object' && a !== null ? a : {} } catch { return {} } })()
+const appName = (agent, auds) => typeof APPS[agent] === 'string' ? APPS[agent]
+  : `${agent} (via ${[...new Set(auds.map((a) => URL.canParse(a) ? new URL(a).host : a))].join(', ')})`
+// The home's list: the apps that can act for you, one for each worker key (its name), each with a Remove that
+// revokes the key at the witness.
 function listApps () {
   const keys = [...new Set(workers.map((w) => w.subject))]
   $('apps-list').replaceChildren(...keys.map((subject) => {
@@ -155,7 +160,7 @@ function listApps () {
     const remove = element('button', 'Remove')
     remove.type = 'button'
     remove.addEventListener('click', () => removeApp(mine[0].agent, subject))
-    return element('li', `${mine[0].agent} · ${mine.map((w) => w.aud).join(', ')} `, remove)
+    return element('li', `${appName(mine[0].agent, mine.map((w) => w.aud))} `, remove)
   }))
   $('apps-none').hidden = keys.length > 0
 }

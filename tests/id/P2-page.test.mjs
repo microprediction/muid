@@ -57,10 +57,10 @@ after(async () => {
 // One browser for the file: each test's devices are contexts of it, each with its own storage and authenticator,
 // closed when the test ends. Launching one for every test was most of what a test cost.
 let shared
-async function open ({ init, closed = false } = {}) {
+async function open ({ init, closed = false, apps } = {}) {
   const holder = {}
   const keys = [{ key: WITNESS, nbf: 0, exp: 4_000_000_000 }]
-  const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys })
+  const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys, apps })
   let offset = 0
   const clock = () => Math.floor(Date.now() / 1000) + offset
   const w = witness({ rpId: 'localhost', origin: site.origin, witnessKeys: keys, key: WITNESS, sign: (b) => hex(ed25519.sign(b, W)),
@@ -4484,7 +4484,7 @@ test('plain by default: a request shows one action in words and no hex; home lis
     assert.doesNotMatch(s.text, HEX)
     assert.equal(s.open, 0)
     assert.deepEqual(s.actions, ['', 'summary: Add another device', 'summary: Set up recovery', 'summary: Advanced'], 'Remove, and three closed links')
-    assert.equal(await t.page.textContent('#apps-list'), 'chatgpt · https://node.example Remove')
+    assert.equal(await t.page.textContent('#apps-list'), 'chatgpt (via node.example) Remove')
     assert.equal(await t.page.isHidden('#apps-none'), true)
     assert.equal(await t.page.isHidden('#identity-id'), true, 'the identity id is under Advanced')
 
@@ -4508,7 +4508,7 @@ test('plain by default: a request shows one action in words and no hex; home lis
     t.refusing(true)
     await t.page.click('#apps-list button')
     await errorIs(t.page, 'the witness refused the revocation: test')
-    assert.equal(await t.page.textContent('#apps-list'), 'chatgpt · https://node.example Remove')
+    assert.equal(await t.page.textContent('#apps-list'), 'chatgpt (via node.example) Remove')
     t.refusing(false)
     await t.page.click('#apps-list button')
     await statusIs(t.page, 'chatgpt can no longer act for you.')
@@ -4520,6 +4520,30 @@ test('plain by default: a request shows one action in words and no hex; home lis
   } finally { await t.close() }
 })
 
+test("the apps' names: the deployment's, as text; any other app by its agent and its audiences' hosts, never their full addresses", { timeout: 180_000 }, async () => {
+  const workers = [stored(1, { aud: 'https://n1.example' }), stored(1, { aud: 'https://n2.example' }), stored(2, { aud: 'http://app.example' }), stored(2),
+    stored(2, { aud: 'https://app.example:8443' }), stored(3), stored(4, { agent: 'toString' }), stored(5, { aud: 'not an origin' }), stored(6, { agent: '0' })]
+  const shown = async (apps) => {
+    const t = await open({ apps })
+    try {
+      await createIdentity(t.page)
+      await seed(t.page, workers)
+      await t.collect()
+      await t.page.reload()
+      await t.page.waitForSelector('#apps:not([hidden])')
+      assert.equal(await t.page.locator('#apps-list b').count(), 0, 'a name is text')
+      assert.deepEqual(t.problems, [])
+      return await t.page.locator('#apps-list li').allTextContents()
+    } finally { await t.close() }
+  }
+  const others = ['w2 (via app.example, app.example:8443) Remove', 'w3 (via app.example) Remove', 'toString (via app.example) Remove', 'w5 (via not an origin) Remove', '0 (via app.example) Remove']
+  assert.deepEqual(await shown(JSON.stringify({ w1: 'Notes & <b>co</b>', w3: 1 })), ['Notes & <b>co</b> Remove', ...others])
+  // None given, or what is given is not a map of names: every app by its agent and hosts.
+  for (const apps of [null, '{', 'null', '[]', '"abc"']) {
+    assert.deepEqual(await shown(apps), ['w1 (via n1.example, n2.example) Remove', ...others], String(apps))
+  }
+})
+
 test('Remove: withdraws a review and what was said; revokes now, that app only; for another root nothing is sent, kept or said', { timeout: 180_000 }, async () => {
   const t = await open()
   try {
@@ -4527,7 +4551,7 @@ test('Remove: withdraws a review and what was said; revokes now, that app only; 
     const a = await createIdentity(t.page)
     await authoriseAndSign(t.page, { agent: 'w1', subject: workerPub(1) })
     await authoriseAndSign(t.page, { agent: 'w2', subject: workerPub(2) })
-    const removeOf = (agent) => t.page.locator('#apps-list li', { hasText: agent + ' · ' }).locator('button')
+    const removeOf = (agent) => t.page.locator('#apps-list li', { hasText: agent + ' (via ' }).locator('button')
     const path = `/v1/identities/${a.identity}/records`
     const revocations = async () => (await t.witnessGet(path)).revocations ?? []
 
@@ -4550,7 +4574,7 @@ test('Remove: withdraws a review and what was said; revokes now, that app only; 
     assert.equal(body.target, workerPub(1))
     assert.ok(body.at >= from && body.at <= Math.floor(Date.now() / 1000), `at ${body.at}`)
     assert.deepEqual((await held(t.page, 'workers')).workers.map((w) => w.subject), [workerPub(2)])
-    assert.equal(await t.page.textContent('#apps-list'), 'w2 · https://app.example Remove')
+    assert.equal(await t.page.textContent('#apps-list'), 'w2 (via app.example) Remove')
 
     // Another tab stores another root while the passkey is asked: what it signs is not sent, and a refusal not said.
     const mine = await held(t.page, 'root')

@@ -15,6 +15,8 @@
 //                        memory and lost when the process ends: for a trial, and said at start.
 //   MUID_CONTEST_WINDOW  seconds a membership change may be contested; three days unless given.
 //   MUID_TICK            seconds between the witness's passes over its identities; 60 unless given.
+//   MUID_APPS            the page's names for the apps it knows, as JSON: an object of agent to name, such as
+//                        {"notes":"Notes (notes.example.org)"}. Any other app is shown by its agent and its hosts.
 //
 // Served: /id/ (the page, its deployment configuration written into its meta tags), /src/ and
 // /node_modules/@noble/ (what the page imports), and /witness/ (the service). The witness's answers are public and
@@ -79,8 +81,15 @@ export function configuration (env) {
   if (url.hostname !== rpId && !url.hostname.endsWith('.' + rpId)) throw new Error("MUID_RP_ID must be the origin's host or a parent domain of it")
   const port = env.MUID_PORT === undefined ? 8080 : Number(env.MUID_PORT)
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new Error('MUID_PORT must be a port')
+  let apps = {}
+  try {
+    if (env.MUID_APPS) apps = JSON.parse(env.MUID_APPS)
+  } catch { apps = null }
+  if (typeof apps !== 'object' || apps === null || Array.isArray(apps) || !Object.values(apps).every((name) => typeof name === 'string' && name !== '')) {
+    throw new Error('MUID_APPS must be a JSON object of agent to name')
+  }
   return { origin: url.origin, rpId, data: need('MUID_DATA'), port, host: env.MUID_HOST ?? '127.0.0.1', logUrl: env.MUID_LOG_URL,
-    contestWindow: seconds('MUID_CONTEST_WINDOW', 259_200, 1), tick: seconds('MUID_TICK', 60, 1) }
+    contestWindow: seconds('MUID_CONTEST_WINDOW', 259_200, 1), tick: seconds('MUID_TICK', 60, 1), apps }
 }
 
 // Opens the data directory and starts listening. { url, witnessKeys, tick(), close() }; `clock` is for tests.
@@ -101,6 +110,7 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
     .replace('<meta name="muid-rp-id" content="">', `<meta name="muid-rp-id" content="${attribute(config.rpId)}">`)
     .replace('<meta name="muid-origin" content="">', `<meta name="muid-origin" content="${attribute(config.origin)}">`)
     .replace('<meta name="muid-witness-keys" content="[]">', `<meta name="muid-witness-keys" content="${attribute(JSON.stringify(witnessKeys))}">`)
+    .replace('<meta name="muid-apps" content="{}">', `<meta name="muid-apps" content="${attribute(JSON.stringify(config.apps ?? {}))}">`)
   if (!page.includes(`content="${attribute(config.origin)}"`) || !page.includes(attribute(key))) throw new Error('id/index.html has no place for its configuration')
   // no-transform: a proxy in front must pass the page as it is (one that adds a script changes what the page's own
   // policy was written for, and is refused by it).

@@ -6,11 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-9vL72uvEUCcJGeX/LoUKObeMuuP9Qx3r3dGQpFN9aTw='; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>muid identity</title>
 <!-- Deployment configuration: the rp ID and exact origin the page acts at, the witness service it registers with,
-     and the witness's pinned keys. -->
+     the witness's pinned keys, and its names for the apps it knows. -->
 <meta name="muid-rp-id" content="">
 <meta name="muid-origin" content="">
 <meta name="muid-witness" content="/witness/">
 <meta name="muid-witness-keys" content="[]">
+<meta name="muid-apps" content="{}">
 <link rel="stylesheet" href="page.css">
 <script type="importmap">{"imports":{"@noble/hashes/":"/node_modules/@noble/hashes/","@noble/curves/":"/node_modules/@noble/curves/"}}</script>
 <script type="module" src="page.js"></script>
@@ -99,7 +100,7 @@
   </section>
   <p id="notice-unchecked" hidden>The witness could not be asked whether a recovery of this identity is under way. <button id="notice-retry" type="button">Ask again</button></p>
   <section id="identity" hidden>
-    <p>Open on this device.</p>
+    <p>Signed in on this device.</p>
     <p id="pending" hidden>Not yet registered with the witness. <button id="register-retry" type="button">Retry</button></p>
   </section>
   <section id="apps" hidden>

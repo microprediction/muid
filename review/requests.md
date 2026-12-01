@@ -46,6 +46,10 @@ A request is closed here, with the issue that answered it, by whoever asked.
   `stryker.id-page-*.config.json` files divide `id/page.js` by line range. Can a line be left in no part, or the
   guard pass while one is? Answered so far: yes, a mutant crossing a boundary was in no part, fixed and guarded
   (#205); #207 (the waiver for such mutants too wide), narrowed to the one named and reviewed (#209).
+- **R5. Apps' names on the home.** `deploy/id-origin.mjs` (`MUID_APPS`) writes the deployment's names for apps into
+  the page's `muid-apps` meta tag; `id/page.js` (`APPS`, `appName`) shows them in the apps list. Can a requesting page,
+  or anything stored on the origin, get its own text shown as a name, or get markup rendered from one? Can a bad
+  `MUID_APPS` reach the page instead of stopping the program?
 
 ## Closed
 
