@@ -336,7 +336,7 @@ is `{ root, salt, assertion }`; a root-signed **cancel** is `{ identity, record 
 - **R8 STATE, AS A FUNCTION:** `membershipState(records, ctx)`, with `records` grouped by type (`roots`,
   `memberships`, `contests`, `freezes`, `anchors`, `settlements`, and R11's `notices`, `cancelled` and `matured`,
   each a list of envelope texts) and
-  `ctx = { identity, rpId, origin, witnessKeys }`, verifies each record on its own — a record that does not verify
+  `ctx = { identity, rpId, origin, witnessKeys, asOf? }`, verifies each record on its own — a record that does not verify
   carries no authority and is ignored — and returns `{ ok: true, dead: true }`, or
   `{ ok: true, dead: false, identity, membership, settled, epoch, roots, pending, authority, frozen, recovery,
   recovering, recovered }` (`settled` is the last settled membership, `membership` the effective one; `recovery` is the
@@ -357,6 +357,19 @@ is `{ root, salt, assertion }`; a root-signed **cancel** is `{ identity, record 
   throws for any `records`; a malformed `ctx` is a programming error. `model/settled.mjs` is its specification in
   executable form: every state the model's explorer reaches, and every partial view of it, is translated into
   signed records and must give the model's answer.
+  *As of a time.* With `ctx.asOf`, an integer of seconds on the witness's clock, the state is the one the records
+  gave at that time: every witness statement whose `at` is past `asOf` is left out (anchors, settlements, notices,
+  cancellations and maturings: each says when the witness made it, R7's only time). Roots, memberships and contests
+  are a root's signature with no time; they take effect only through those statements, so they need no filter. A
+  freeze takes effect when held and has no time either: as of any time, a held freeze counts, which errs towards
+  less authority. So the answer as of `t` is the answer for the records with each statement past `t` removed. A
+  removed root has no authority from the anchor of the pending membership that drops it (R6), as of any time at or
+  after that anchor. `authorityAt(records, ctx, t)` gives the roots with authority as of `t`, or undefined where the
+  state then was dead, frozen or refused: what a reader needs to drop a device's work logged after its removal was
+  asked for, from the identity's records as `GET /v1/identities/{id}/records` gives them now. Residual: a witness
+  that withholds a statement from the records hides it. The witness signs heads too, so a reader that also takes a
+  fresh head can require every membership the head names to be in the records with its statement; a witness that
+  lies in both is A4's.
 
 - **R9 FRESH HEAD:** a **head** `{ identity, epoch, memberships, authority, revoked, at }` (and `recovering`, while
   a recovery is under notice: R11) is signed by the
