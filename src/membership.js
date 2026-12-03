@@ -75,11 +75,14 @@ function opened (text, type) {
 
 function readContext (ctx) {
   if (typeof ctx !== 'object' || ctx === null) return undefined
-  const { identity, rpId, origin, witnessKeys } = ctx
+  const { identity, rpId, origin, witnessKeys, asOf } = ctx
   const keys = readWitnessKeys(witnessKeys)
-  if (!isId(identity) || typeof rpId !== 'string' || typeof origin !== 'string' || keys === undefined) return undefined
-  return { identity, rpId, origin, keys }
+  if (!isId(identity) || typeof rpId !== 'string' || typeof origin !== 'string' || keys === undefined ||
+    (asOf !== undefined && !(isInteger(asOf) && asOf >= 0))) return undefined
+  return { identity, rpId, origin, keys, asOf }
 }
+// R8: a witness statement (each has its `at`) past `asOf` is not yet made; a held freeze counts at any time (less authority)
+const late = (ctx, at) => at > ctx.asOf // false, with no asOf
 
 // Tables are null-prototype objects keyed by id, read with index loops, never Map or Set: no built-in a page could
 // patch after load stands between a record and its count (§4 residual, tests/patched/P2-membership).
@@ -238,20 +241,20 @@ function read (records, ctx) {
   each(records, 'anchors', (t) => {
     const a = witnessSigned(t, 'anchor', (b) => onlyKeys(b, ['at', 'identity', 'record']) && mine(b) && isInteger(b.at) &&
       isId(b.record), ctx)
-    if (a !== undefined) anchored[a.record] = true
+    if (a !== undefined && !late(ctx, a.at)) anchored[a.record] = true
   })
   const settled = table() // prev -> the distinct outcomes the witness settled it with, in a list
   each(records, 'settlements', (t) => {
     const s = witnessSigned(t, 'settlement', (b) => onlyKeys(b, ['at', 'identity', 'outcome', 'prev']) && mine(b) &&
       isInteger(b.at) && isId(b.prev) && (b.outcome === 'contested' || isId(b.outcome)), ctx)
-    if (s === undefined) return
+    if (s === undefined || late(ctx, s.at)) return
     if (settled[s.prev] === undefined) settled[s.prev] = []
     if (!has(settled[s.prev], s.outcome)) settled[s.prev][settled[s.prev].length] = s.outcome
   })
   // R11: the witness's statements about recoveries, each { at, identity, record }.
   const stated = (key, type, f) => each(records, key, (t) => {
     const s = witnessSigned(t, type, (b) => onlyKeys(b, ['at', 'identity', 'record']) && mine(b) && isInteger(b.at) && isId(b.record), ctx)
-    if (s !== undefined) f(s)
+    if (s !== undefined && !late(ctx, s.at)) f(s)
   })
   // Stryker disable next-line ArrayDeclaration: equivalent; a stray element names no record
   const notices = []
@@ -351,6 +354,12 @@ export function membershipState (records, context) {
   }
   for (let i = 0; i < r.rootIds.length; i++) if (identityOf(r.rootIds[i]) === ctx.identity) return evaluate(r.rootIds[i], ctx, r)
   return refuse('unknown-identity')
+}
+
+// The roots with authority at `t` (none from an anchored removal on, R6), or undefined: dead, frozen, unknown, refused.
+export function authorityAt (records, context, t) {
+  const s = membershipState(records, { ...context, asOf: t ?? -1 }) // an undefined t is no time, as any other
+  return s.frozen ? undefined : s.authority
 }
 
 // R9: the body of the head a witness signs for a state at time `at`: the settled epoch, the settled membership then the

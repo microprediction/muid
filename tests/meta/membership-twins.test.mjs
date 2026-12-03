@@ -27,6 +27,15 @@ const TWINS = [
   ['witness-window-ignored', 'anchors and settlements are accepted whatever the witness key\'s window', [['ctx.keys, r.body.at, r.body.at + 1)', 'ctx.keys, 0, 0)']]],
   ['contest-without-majority', 'any one root can end the identity with a contest', [['        if (2 * yes > cur.roots.length) return accept({ dead: true })', '        if (yes > 0) return accept({ dead: true })']]],
   ['pending-full-authority', 'new roots have authority before settlement', [['if (!pending || has(cur.roots, m.roots[i])) authority', 'if (true) authority']]],
+  // R8 as of a time
+  ['as-of-ignored', 'statements made after asOf count as of it', [["const late = (ctx, at) => at > ctx.asOf", "const late = (ctx, at) => false"]]],
+  ['as-of-inclusive', 'a statement made at asOf itself is left out', [["const late = (ctx, at) => at > ctx.asOf", "const late = (ctx, at) => at >= ctx.asOf"]]],
+  ['as-of-anchors-only', 'settlements made after asOf count as of it', [["    if (s === undefined || late(ctx, s.at)) return\n", "    if (s === undefined) return\n"]]],
+  ['as-of-settlements-only', 'anchors made after asOf count as of it', [["    if (a !== undefined && !late(ctx, a.at)) anchored[a.record] = true", "    if (a !== undefined) anchored[a.record] = true"]]],
+  ['as-of-recovery-statements', 'notices, cancellations and maturings made after asOf count as of it', [["    if (s !== undefined && !late(ctx, s.at)) f(s)", "    if (s !== undefined) f(s)"]]],
+  ['as-of-any-value', 'an asOf that is not a time is taken', [[" ||\n    (asOf !== undefined && !(isInteger(asOf) && asOf >= 0))) return undefined", ") return undefined"]]],
+  ['authority-at-frozen', 'authorityAt gives a frozen identity\'s roots', [["  return s.frozen ? undefined : s.authority", "  return s.authority"]]],
+  ['authority-at-now', 'authorityAt gives the authority now, whatever t', [["{ ...context, asOf: t ?? -1 }", "{ ...context }"]]],
   ['freeze-lifted-at-anchor', 'a freeze on the settled membership stops applying once a successor is anchored', [['frozenBy(m) || frozenBy(cur)', 'frozenBy(m)']]],
   ['settlements-ignored', 'settlements are not followed', [['    const outcomes = r.settled[cur.id]', '    const outcomes = undefined']]],
   ['rival-chosen', 'of two anchored rivals the first is taken', [['    if (candidates.length > 1) return accept({ dead: true })\n', '']]],
@@ -121,7 +130,7 @@ test('membership broken twins', { timeout: 1_800_000 }, async (t) => {
     })
 
     const jobs = TWINS.map(([name, why, edits]) => [name, why, generate(name, edits)])
-    assert.equal(jobs.length, 42, 'twin count')
+    assert.equal(jobs.length, 50, 'twin count')
     const results = []
     const queue = [...jobs]
     const workers = Math.max(1, Math.floor(availableParallelism() / 4))
