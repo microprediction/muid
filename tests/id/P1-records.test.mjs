@@ -433,6 +433,7 @@ test('a worker request: up to 180 days, never with a secret; answered only when 
   const two = readRequest(fragment({ ...asked, v: 1, aud: undefined, auds: ['https://n1.example', 'https://n2.example'], scopes: ['a', 'b'], days: 30 }))
   assert.equal(asks(two, [d(), d({ aud: 'https://n2.example' })]), true)
   assert.equal(asks(two, [d({ aud: 'https://n2.example' }), d()]), false, 'audiences out of order')
+  assert.equal(asks(two, [d(), d({ aud: 'https://n2.example', subject: 'ab'.repeat(32) })]), false, 'every one is held to it, not one of them')
   // A sign-in request is answered for its key whatever else the person changed, as before.
   const si = readRequest(fragment({ ...signin, days: 7 }))
   assert.equal(asks(si, [d({ scopes: ['other'], agent: 'other', aud: 'https://x.example', exp: 100 + 7 * 86_400 })]), true)
