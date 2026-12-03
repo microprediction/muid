@@ -120,10 +120,7 @@ function sealKey (text) {
     const bytes = fromB64u(text)
     p256.Point.fromBytes(bytes).assertValidity() // of 65 bytes, only an uncompressed point is read
     return text
-  // Stryker disable next-line BlockStatement: equivalent; with nothing in it, the function ends and gives undefined anyway
-  } catch {
-    return undefined
-  }
+  } catch { /* not a point: undefined, as the function ends */ }
 }
 const MAX_REQUEST = 8192
 const short = (x) => typeof x === 'string' && x.length >= 1 && x.length <= 64
@@ -405,12 +402,7 @@ export function firstRootIdentities ({ authenticatorData, clientDataJSON, signat
   const digest = sha256(message)
   const out = []
   let sig
-  try {
-    sig = p256.Signature.fromBytes(new Uint8Array(signature), 'der')
-  // Stryker disable next-line BlockStatement: equivalent; with no signature each bit below throws, caught, and none is found
-  } catch {
-    return out
-  }
+  try { sig = p256.Signature.fromBytes(new Uint8Array(signature), 'der') } catch { /* no signature: each bit below finds no key */ }
   for (const bit of [0, 1]) {
     try {
       const id = identityOf(rootIdOf(rpId, hex(sig.addRecoveryBit(bit).recoverPublicKey(digest).toBytes(false))))
