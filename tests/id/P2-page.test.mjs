@@ -347,6 +347,7 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
     assert.equal(await t.page.textContent('#aud-error'), 'the audience must be an origin, such as https://app.example')
     assert.equal(await t.page.textContent('#error'), '', 'shown under its field, not at the foot of the page')
     assert.equal(await t.page.evaluate(() => document.activeElement.id), 'aud', 'the field is focused')
+    assert.ok(await t.page.evaluate(() => { const r = document.getElementById('aud-error').getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < innerHeight / 4 }), 'brought to the middle of the view, not its edge')
     assert.equal(await t.page.isHidden('#review-panel'), true)
     await authorise(t.page)
     await t.page.waitForSelector('#review-panel:not([hidden])')
@@ -368,17 +369,26 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
     await fieldError(t.page, 'subject')
     assert.equal(await t.page.textContent('#subject-error'), "the worker's key must be an Ed25519 public key, 64 hex digits: 1 was given")
     assert.equal(await t.page.isHidden('#agent-error'), true, 'only the field refused shows a refusal')
-    // A key pasted with spaces and a line break inside it (wrapped in a terminal) goes in without them, and an edit
-    // clears the refusal
-    await t.page.fill('#subject', '')
+    // A key pasted with spaces and a line break inside it (wrapped in a terminal) goes in without them, taken in by the
+    // page and not the browser, and the paste is an edit: it clears the refusal. (The field is emptied first without an
+    // event of its own, so that the refusal is still shown when the paste comes.)
+    const paste = (id, text) => t.page.evaluate(([id, text]) => {
+      const init = { bubbles: true, cancelable: true }
+      if (text !== null) { init.clipboardData = new DataTransfer(); init.clipboardData.setData('text/plain', text) }
+      return document.getElementById(id).dispatchEvent(new ClipboardEvent('paste', init))
+    }, [id, text])
     await t.page.focus('#subject')
-    await t.page.evaluate((k) => {
-      const dt = new DataTransfer()
-      dt.setData('text/plain', ` ${k.slice(0, 30)}\n  ${k.slice(30)} \n`)
-      document.getElementById('subject').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-    }, SUBJECT)
+    await t.page.evaluate(() => { document.getElementById('subject').value = '' })
+    assert.equal(await t.page.isHidden('#subject-error'), false)
+    const problems = t.problems.length
+    assert.equal(await paste('subject', ` ${SUBJECT.slice(0, 30)}\n  ${SUBJECT.slice(30)} \n`), false, 'the page takes the paste in, the browser does not')
     assert.equal(await t.page.inputValue('#subject'), SUBJECT)
     assert.equal(await t.page.isHidden('#subject-error'), true, 'the paste is an edit: the refusal is cleared')
+    // A paste with no text in it, and one into the lifetime (a number), are left to the browser, and nothing is thrown.
+    assert.equal(await paste('subject', null), true)
+    assert.equal(await t.page.inputValue('#subject'), SUBJECT)
+    assert.equal(await paste('days', '30'), true)
+    assert.equal(t.problems.length, problems, t.problems.slice(problems).join('\n'))
     await t.page.focus('#aud')
     await t.page.evaluate(() => {
       const el = document.getElementById('aud'); el.value = ''

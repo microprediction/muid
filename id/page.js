@@ -526,7 +526,7 @@ $('review').addEventListener('click', () => review())
 // The worker form's refusals are shown under the field they are about, brought into view, and the field focused; one
 // about no field of the form is shown as any other. Each is cleared by any edit (withdraw).
 function failField (e) {
-  if (!FIELDS.includes(e?.field)) return fail(e)
+  if (!FIELDS.includes(e.field)) return fail(e)
   const p = $(`${e.field}-error`)
   p.textContent = e.message
   p.hidden = false
@@ -541,8 +541,8 @@ for (const id of FIELDS.slice(0, 4)) {
     if (typeof pasted !== 'string') return
     ev.preventDefault()
     const el = $(id)
-    el.setRangeText(id === 'subject' ? pasted.replace(/\s+/g, '') : pasted.trim(), el.selectionStart, el.selectionEnd, 'end')
-    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.setRangeText(id === 'subject' ? pasted.replace(/\s/g, '') : pasted.trim(), el.selectionStart, el.selectionEnd, 'end')
+    el.dispatchEvent(new Event('input')) // heard by the field's own listener, which withdraws
   })
 }
 

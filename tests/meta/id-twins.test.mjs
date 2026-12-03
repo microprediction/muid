@@ -194,12 +194,12 @@ const TWINS = [
   ['add-wait-keeps', "a new passkey's review edited while the witness is asked is shown all the same", [["    if (asked !== withdrawals) return // withdrawn while the witness was asked\n    const c = addRoot(", "    const c = addRoot("]], 'page.js'],
   // The worker form's refusals under their fields (muid#277): shown at the page's foot, left after an edit, the key's
   // length not said, a paste not trimmed.
-  ['field-error-at-foot', "a refusal of the worker form is shown at the page's foot", [["  if (!FIELDS.includes(e?.field)) return fail(e)\n", "  return fail(e)\n"]], 'page.js'],
+  ['field-error-at-foot', "a refusal of the worker form is shown at the page's foot", [["  if (!FIELDS.includes(e.field)) return fail(e)\n", "  return fail(e)\n"]], 'page.js'],
   ['field-error-kept', 'a refusal under a field stays after an edit', [["  for (const id of FIELDS) { $(`${id}-error`).textContent = ''; $(`${id}-error`).hidden = true }\n", '']], 'page.js'],
   ['field-not-focused', 'the refused field is not focused', [["  $(e.field).focus()\n", '']], 'page.js'],
   ['key-length-unsaid', "a key of the wrong length is not told how long it was", [["${subject.length} ${subject.length === 1 ? 'was' : 'were'} given", "given"]], 'records.js'],
-  ['paste-untrimmed', 'a pasted key keeps its spaces and line breaks', [["pasted.replace(/\\s+/g, '')", 'pasted']], 'page.js'],
-  ['paste-key-ends-only', 'a pasted key loses only the space around it', [["pasted.replace(/\\s+/g, '')", 'pasted.trim()']], 'page.js'],
+  ['paste-untrimmed', 'a pasted key keeps its spaces and line breaks', [["pasted.replace(/\\s/g, '')", 'pasted']], 'page.js'],
+  ['paste-key-ends-only', 'a pasted key loses only the space around it', [["pasted.replace(/\\s/g, '')", 'pasted.trim()']], 'page.js'],
   ['paste-others-untrimmed', 'other pasted fields keep the space around them', [[": pasted.trim(), el.selectionStart", ": pasted, el.selectionStart"]], 'page.js'],
   // Worker requests (muid#277, 180 days by Peter's decision): their cap, the sign-in's, the secret, and `asks`.
   ['worker-days-unbounded', 'a worker request may ask for more than 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS)", "r.days > (worker ? 10_000 : SIGNIN_DAYS)"]], 'records.js'],
