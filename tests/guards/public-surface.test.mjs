@@ -15,6 +15,9 @@ const SURFACE = {
   './encoding': ['EncodingError', 'MAX_BYTES', 'MAX_DEPTH', 'decode', 'encode'],
   './origin': ['isCanonicalOrigin'],
   './root': ['agentIdOf', 'checkRoot', 'fingerprint', 'identityOf', 'rootIdOf'],
+  // A delegation checked as the verifier's F5 checks it, but alone: for a reader that holds a delegation a write
+  // carried, and asks whether it was valid when that write was logged (a store's DEVICEBOUND, threeza#723's reader).
+  './delegation': ['checkDelegation'],
   // The decision function (SPEC §6), for a page that reads an identity's records itself: its settled and pending
   // memberships, its designation and a recovery under notice, the witness's statements checked under its keys.
   './membership': ['MAX_RECORDS', 'MAX_RECOVERY_WINDOW', 'MAX_REVOKED', 'MIN_RECOVERY_WINDOW', 'authorityAt', 'headOf', 'isMembership', 'membershipState', 'recoveryCommitment'],
