@@ -111,6 +111,7 @@ export function delegation ({ agent, identity, membership, root, subject, aud, s
 const REQUEST = '#muid-request='
 const REQUEST_KEYS = 'agent,aud,days,return,scopes,state,subject,v'
 const SECRET_KEYS = 'agent,aud,days,return,scopes,seal_to,state,subject,v'
+// Stryker disable next-line Regex: equivalent in sealKey; another character at an end makes no point (the first is B, the last has two zero bits, atob drops spaces)
 const B64U = /^[A-Za-z0-9_-]+$/
 // A P-256 public key as the application gives it (base64url of its uncompressed point), or undefined.
 function sealKey (text) {
@@ -119,6 +120,7 @@ function sealKey (text) {
     const bytes = fromB64u(text)
     p256.Point.fromBytes(bytes).assertValidity() // of 65 bytes, only an uncompressed point is read
     return text
+  // Stryker disable next-line BlockStatement: equivalent; with nothing in it, the function ends and gives undefined anyway
   } catch {
     return undefined
   }
