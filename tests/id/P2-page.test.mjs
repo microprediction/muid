@@ -5,6 +5,7 @@ import { test as nodeTest, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { chromium } from 'playwright-core'
+import { runTags } from '../meta/tags.mjs'
 import { generateKeyPairSync, createPrivateKey, createHash } from 'node:crypto'
 import { p256 } from '@noble/curves/nist.js'
 import { records as pageRecords } from './impl.mjs'
@@ -67,7 +68,7 @@ async function open ({ init, closed = false, apps } = {}) {
     contestWindow: 60, skew: 60, maxLifetime: 2_592_000 })
   const real = witnessService({ witness: w, holdings: memoryHoldings(), log: memoryLog(), clock, headInterval: 0 })
   holder.svc = real
-  shared ??= chromium.launch({ channel: 'chrome', headless: true })
+  shared ??= chromium.launch({ channel: 'chrome', headless: true, args: runTags() })
   const browser = await shared
   const contexts = []
   const end = async () => { opened.delete(end); await Promise.all(contexts.map((c) => c.close())); site.close() }
@@ -287,7 +288,10 @@ test('create an identity and authorise a worker: the core, the witness and the v
     assert.equal(await t.page.textContent('#show-aud'), 'https://app.example')
     assert.equal(await t.page.textContent('#show-scopes'), 'post read')
     assert.equal(await t.page.textContent('#show-subject'), SUBJECT)
-    const exp = Date.parse(await t.page.textContent('#show-exp')) / 1000
+    const exp = Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000
+    assert.match(await t.page.textContent('#show-exp'), /^\d{1,2} [A-Z][a-z]+ \d{4} at \d{2}:\d{2} \S+$/, 'the expiry as a date a person reads')
+    const said = await t.page.evaluate(() => new Date(document.getElementById('show-exp').dateTime).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }))
+    assert.equal(await t.page.textContent('#show-exp'), said, 'the same time as its datetime says, in the page\'s zone')
     assert.ok(Math.abs(exp - (Date.now() / 1000 + 86_400)) < 120)
     assert.equal(await t.page.isHidden('#handoff-copy'), true, 'nothing to copy before anything is handed over')
     await t.page.click('#sign')
@@ -339,11 +343,14 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
   const t = await open()
   try {
     await createIdentity(t.page)
+    // Room above and below the form, so that a field brought to the edge of the view and one brought to its middle differ.
+    await t.page.evaluate(() => { for (const at of ['afterbegin', 'beforeend']) document.body.insertAdjacentHTML(at, `<div style="height:${2 * innerHeight}px"></div>`) })
     await authorise(t.page, { aud: 'https://App.example' })
     await fieldError(t.page, 'aud')
     assert.equal(await t.page.textContent('#aud-error'), 'the audience must be an origin, such as https://app.example')
     assert.equal(await t.page.textContent('#error'), '', 'shown under its field, not at the foot of the page')
     assert.equal(await t.page.evaluate(() => document.activeElement.id), 'aud', 'the field is focused')
+    assert.ok(await t.page.evaluate(() => { const r = document.getElementById('aud-error').getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < innerHeight / 4 }), 'brought to the middle of the view, not its edge')
     assert.equal(await t.page.isHidden('#review-panel'), true)
     await authorise(t.page)
     await t.page.waitForSelector('#review-panel:not([hidden])')
@@ -365,17 +372,26 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
     await fieldError(t.page, 'subject')
     assert.equal(await t.page.textContent('#subject-error'), "the worker's key must be an Ed25519 public key, 64 hex digits: 1 was given")
     assert.equal(await t.page.isHidden('#agent-error'), true, 'only the field refused shows a refusal')
-    // A key pasted with spaces and a line break inside it (wrapped in a terminal) goes in without them, and an edit
-    // clears the refusal
-    await t.page.fill('#subject', '')
+    // A key pasted with spaces and a line break inside it (wrapped in a terminal) goes in without them, taken in by the
+    // page and not the browser, and the paste is an edit: it clears the refusal. (The field is emptied first without an
+    // event of its own, so that the refusal is still shown when the paste comes.)
+    const paste = (id, text) => t.page.evaluate(([id, text]) => {
+      const init = { bubbles: true, cancelable: true }
+      if (text !== null) { init.clipboardData = new DataTransfer(); init.clipboardData.setData('text/plain', text) }
+      return document.getElementById(id).dispatchEvent(new ClipboardEvent('paste', init))
+    }, [id, text])
     await t.page.focus('#subject')
-    await t.page.evaluate((k) => {
-      const dt = new DataTransfer()
-      dt.setData('text/plain', ` ${k.slice(0, 30)}\n  ${k.slice(30)} \n`)
-      document.getElementById('subject').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-    }, SUBJECT)
+    await t.page.evaluate(() => { document.getElementById('subject').value = '' })
+    assert.equal(await t.page.isHidden('#subject-error'), false)
+    const problems = t.problems.length
+    assert.equal(await paste('subject', ` ${SUBJECT.slice(0, 30)}\n  ${SUBJECT.slice(30)} \n`), false, 'the page takes the paste in, the browser does not')
     assert.equal(await t.page.inputValue('#subject'), SUBJECT)
     assert.equal(await t.page.isHidden('#subject-error'), true, 'the paste is an edit: the refusal is cleared')
+    // A paste with no text in it, and one into the lifetime (a number), are left to the browser, and nothing is thrown.
+    assert.equal(await paste('subject', null), true)
+    assert.equal(await t.page.inputValue('#subject'), SUBJECT)
+    assert.equal(await paste('days', '30'), true)
+    assert.equal(t.problems.length, problems, t.problems.slice(problems).join('\n'))
     await t.page.focus('#aud')
     await t.page.evaluate(() => {
       const el = document.getElementById('aud'); el.value = ''
@@ -2137,7 +2153,7 @@ test('a review that has expired is not signed, and one that expires while the pa
     // One worker, a day's lifetime: a second short of a day later it is signed; at the day, it is not.
     await authorise(t.page, { agent: 'w2', subject: workerPub(2), scopes: 'post', days: '1' })
     await t.page.waitForSelector('#review-panel:not([hidden])')
-    const exp = Date.parse(await t.page.textContent('#show-exp')) / 1000
+    const exp = Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000
     const at = (time) => t.page.evaluate((ms) => { Date.now = () => ms }, time * 1000)
     await at(exp)
     await t.page.click('#sign')
@@ -4120,7 +4136,7 @@ test('an application\'s request: it waits for an identity, fills the form and sh
       await t.page.waitForSelector('#review-panel:not([hidden])')
       assert.deepEqual([await t.page.textContent('#show-agent'), await t.page.textContent('#show-aud'), await t.page.textContent('#show-scopes'), await t.page.textContent('#show-subject')],
         ['drive', 'https://node.example', 'store.blob store.ref', SUBJECT])
-      assert.equal(Math.abs(Date.parse(await t.page.textContent('#show-exp')) / 1000 - (Date.now() / 1000 + days * 86_400)) < 120, true, `${days} days`)
+      assert.equal(Math.abs(Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000 - (Date.now() / 1000 + days * 86_400)) < 120, true, `${days} days`)
     }
     await reviewShows(3)
     assert.deepEqual(await shown(['request-waiting', 'request', 'request-unread', 'handoff']), [true, false, true, true])
@@ -4280,6 +4296,7 @@ test('an identity opened with a passkey this device has: only the identity\'s ow
     await b.page.click('#open-button')
     await b.page.waitForSelector('#identity:not([hidden])')
     await statusIs(b.page, 'Opened with your passkey.')
+    assert.equal(await b.page.textContent('#error'), '', 'the refusal before it withdrawn')
     assert.equal(await b.page.textContent('#identity-id'), a.identity)
     const kept = await held(b.page, 'root')
     assert.deepEqual([kept.text, kept.identity, kept.registered, kept.joining, kept.credential], [a.text, a.identity, true, false, credentials[0].credentialId.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')])
@@ -4355,7 +4372,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 7 days.')
     assert.equal(await t.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
     assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
-    assert.deepEqual(await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f))), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
+    assert.deepEqual((await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f)))).map((x) => x.replace(/: until about .*/, '')), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
     // No passkey for this site here: said, with the way to make one.
     await t.page.click('#signin-button')
     await t.page.waitForSelector('#signin-new:not([hidden])')
@@ -4378,7 +4395,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 1 day.')
     assert.equal(await t.page.textContent('#signin-what'), '')
-    assert.equal(await t.page.textContent('#signin-exp'), '1 day from when you sign')
+    assert.match(await t.page.textContent('#signin-exp'), /^1 day from when you sign: until about \d{1,2} [A-Z][a-z]+ \d{4} at \d{2}:\d{2} \S+$/)
     await t.page.click('#signin-button')
     await answered(t.page, 'S-2')
     assert.equal((await t.cdp.send('WebAuthn.getCredentials', { authenticatorId: t.authenticatorId })).credentials[0].signCount, counted + 1, 'one prompt')
@@ -4471,11 +4488,63 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
   } finally { await t.close() }
 })
 
+test('a worker request (muid#277): 180 days by one button, answered at its return; an edit beyond what it asked is shown, not sent', { timeout: 180_000 }, async () => {
+  const t = await open()
+  try {
+    const request = { v: 1, worker: true, agent: 'field', subject: SUBJECT, aud: 'https://n1.example', scopes: ['store.entry.agent'], days: 180, return: 'https://runner.example/intake', state: 'W-1' }
+    const link = (r) => t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+    const arrivals = []
+    await t.context.route('https://runner.example/**', async (route) => {
+      arrivals.push(route.request().url())
+      await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>runner</title>' })
+    })
+    await createIdentity(t.page)
+    await t.page.goto('about:blank')
+    await t.page.goto(link(request))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    assert.equal(await t.page.textContent('#signin-title'), 'field (via runner.example) wants to agent, for 180 days.')
+    // until about 180 days from now, by the page's own clock and in its zone (this minute's or, read across a minute's
+    // turn, the one before)
+    const exp = await t.page.textContent('#signin-exp')
+    const about = await t.page.evaluate(() => [0, 60_000].map((d) => new Date(Date.now() + 180 * 86_400_000 - d).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })))
+    assert.ok(about.some((a) => exp === `180 days from when you sign: until about ${a}`), `${exp} (expected one of ${about.join(', ')})`)
+    await t.page.click('#signin-button')
+    await t.page.waitForURL((u) => u.origin === 'https://runner.example')
+    const back = JSON.parse(Buffer.from(t.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
+    assert.equal(back.state, 'W-1')
+    assert.equal('secret' in back, false, 'a worker request asks for no secret')
+    const h = JSON.parse(back.handOff)
+    const d = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
+    assert.deepEqual([d.body.agent, d.body.aud, Array.from(d.body.scopes), d.body.subject, d.body.exp - d.body.nbf], ['field', 'https://n1.example', ['store.entry.agent'], SUBJECT, 180 * 86_400])
+    assert.equal(arrivals.length, 1)
+    // The same request, its scopes widened in the full form before signing: signed and shown here, never sent.
+    await t.page.goto('about:blank')
+    await t.page.goto(link({ ...request, state: 'W-2' }))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    await t.page.click('#signin-more')
+    await t.page.waitForSelector('#review-panel:not([hidden])')
+    await t.page.fill('#scopes', 'store.entry.agent store.ref')
+    await t.page.click('#review')
+    await t.page.waitForSelector('#review-panel:not([hidden])')
+    await t.page.click('#sign')
+    await t.page.waitForSelector('#handoff:not([hidden])')
+    assert.equal(new URL(t.page.url()).origin, t.site.origin, 'stayed on the page')
+    assert.equal(arrivals.length, 1, 'nothing more went to the runner')
+    // 181 days is no worker request; a sign-in request stays at 7
+    for (const r of [{ ...request, days: 181 }, { ...request, worker: undefined, days: 8 }]) {
+      await t.page.goto('about:blank')
+      await t.page.goto(link(r))
+      await t.page.waitForSelector('#request-unread:not([hidden])')
+      assert.equal(await t.page.isHidden('#signin'), true)
+    }
+  } finally { await t.close() }
+})
+
 test('plain by default: a request shows one action in words and no hex; home lists the apps, keeps the rest behind Advanced, and Remove revokes', { timeout: 180_000 }, async () => {
   const t = await open({ closed: true })
   try {
     const rpId = 'localhost'
-    const request = { v: 1, agent: 'chatgpt', subject: SUBJECT, aud: 'https://node.example', scopes: ['paperstream.read', 'paperstream.suggest-edits'], days: 7, return: 'https://app.example/connect/', state: 'S-1' }
+    const request = { v: 1, agent: 'chatgpt', subject: SUBJECT, aud: 'https://node.example', scopes: ['paperstream.read', 'paperstream.suggest_-edits'], days: 7, return: 'https://app.example/connect/', state: 'S-1' } // a run of separators reads as one space
     await t.context.route('https://app.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
     // What a person sees: the visible text, the visible controls, and which disclosures are open.
     const seen = (page) => page.evaluate(() => ({

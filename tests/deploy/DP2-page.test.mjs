@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 import { chromium } from 'playwright-core'
+import { runTags } from '../meta/tags.mjs'
 import { configuration, start } from '../../deploy/id-origin.mjs'
 import { newKey, enrol, request } from '../worker/impl.mjs'
 import { relyingParty, memoryStore } from '../adapter/impl.mjs'
@@ -21,7 +22,7 @@ test('an identity made at the served page authorises a worker whose request a re
   const port = await freePort()
   const origin = `http://localhost:${port}`
   const s = await start(configuration({ MUID_ORIGIN: origin, MUID_DATA: mkdtempSync(join(tmpdir(), 'muid-id-origin-')), MUID_PORT: String(port) }), { log: () => {} })
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: runTags() })
   try {
     const context = await browser.newContext()
     const page = await context.newPage()

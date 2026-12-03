@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { start, end } from '../meta/suite.mjs'
 
 // A suite that opens a browser, hangs it, and says its pid, and a harness that runs it; `done()` removes them.
@@ -69,4 +70,37 @@ test('a harness told to stop ends the suite it runs, and the browser that suite 
     assert.equal(await gone(harness.pid), true)
     assert.equal(await gone(browser), true, 'the browser is ended with the harness')
   } finally { s.done() }
+})
+
+// A suite that ends by itself without closing its browser (killed alone, or forced to exit past a close that never
+// returned: the browsers left running on the Studio, 2026-12-02, from runs killed by their slot or by hand). Its tree
+// is gone, so its browser is found by the suite's tag on the browser's command line (tests/meta/tags.mjs), and what
+// shares that browser's profile (its crash handler, in a group of its own) goes with it.
+test('a suite killed alone, its browser open: what carries its tag, and what shares that browser\'s profile, is killed', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'muid-suite-tag-'))
+  const suite = join(dir, 'suite.mjs')
+  writeFileSync(suite, `import { chromium } from ${JSON.stringify(import.meta.resolve('playwright-core'))}
+import { runTags } from ${JSON.stringify(import.meta.resolve('../meta/tags.mjs'))}
+await chromium.launch({ channel: 'chrome', headless: true, args: runTags() })
+console.log('tag', process.env.MUID_SUITE_RUN)
+setInterval(() => {}, 1000)
+`)
+  const ps = () => execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n').map((l) => /^\s*(\d+)\s(.*)$/.exec(l)).filter((m) => m !== null)
+  try {
+    const child = start([suite], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const tag = await new Promise((resolve, reject) => {
+      let out = ''
+      child.stdout.on('data', (d) => { out += d; const m = /^tag (\S+)$/m.exec(out); if (m !== null) resolve(m[1]) })
+      child.on('close', () => reject(new Error(`ended before it opened a browser: ${out}`)))
+    })
+    const tagged = ps().filter((m) => m[2].includes(`--muid-run=MUID_SUITE_RUN=${tag}`))
+    assert.equal(tagged.length >= 1, true, 'the browser carries the suite\'s tag')
+    const profile = /--user-data-dir=(\S+)/.exec(tagged[0][2])[1]
+    const shared = ps().filter((m) => m[2].includes(profile)).map((m) => Number(m[1]))
+    for (const pid of shared) process.kill(pid, 'SIGSTOP') // hung, as the ones left were
+    process.kill(child.pid, 'SIGKILL') // the suite alone: its browser is not in its group
+    assert.equal(await gone(child.pid), true)
+    for (const pid of shared) assert.equal(await gone(pid), true, `${pid} is killed with the suite`)
+    assert.deepEqual(ps().filter((m) => m[2].includes(profile)), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

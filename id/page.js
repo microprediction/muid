@@ -5,7 +5,7 @@
 // record and the credential id are kept in this browser only. The workers it authorised are remembered here too, so
 // that one assertion renews up to eight of them at once (decision 3).
 import { openStore } from './store.js'
-import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
+import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
 
 const $ = (id) => document.getElementById(id)
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content
@@ -243,6 +243,8 @@ function show () {
 // under the identity this button makes, finds or holds), with the exact payload's fields under Details. A recovery
 // under notice, and a witness that could not be asked, are still said.
 const host = (origin) => new URL(origin).host
+// A time as a person reads it, in their own zone: "3 June 2027 at 14:05 BST".
+const plainTime = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
 function signinView (joining) {
   const on = request !== null && !full
   $('signin').hidden = !on
@@ -252,13 +254,13 @@ function signinView (joining) {
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
   const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
-  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en', { type: 'conjunction' }).format(words)}, for ${days}.`
+  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
   $('signin-what').textContent = root === null || joining ? 'You use your passkey for this page, or make one.' : ''
   $('signin-button').textContent = 'Allow with your passkey'
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
   $('signin-scopes').textContent = [...new Set(request.scopes)].sort().join(' ')
-  $('signin-exp').textContent = `${days} from when you sign`
+  $('signin-exp').textContent = `${days} from when you sign: until about ${plainTime(Date.now() + request.days * 86_400_000)}`
   $('signin-subject').textContent = request.subject
 }
 
@@ -510,7 +512,8 @@ async function review () {
     $('show-agent').textContent = d.body.agent
     $('show-aud').textContent = r.delegations.map((x) => x.body.aud).join(' ')
     $('show-scopes').textContent = d.body.scopes.join(' ')
-    $('show-exp').textContent = new Date(d.body.exp * 1000).toISOString()
+    $('show-exp').textContent = plainTime(d.body.exp * 1000)
+    $('show-exp').dateTime = new Date(d.body.exp * 1000).toISOString()
     $('show-subject').textContent = d.body.subject
     // An agent has one key at a time (issue #70): signing this replaces the key remembered for it, said here first.
     const old = retired(workers, d.body)
@@ -520,15 +523,16 @@ async function review () {
 }
 $('review').addEventListener('click', () => review())
 
-// The worker form's refusals are shown under the field they are about, brought into view, and the field focused; one
-// about no field of the form is shown as any other. Each is cleared by any edit (withdraw).
+// The worker form's refusals are shown under the field they are about, the field focused, and the refusal brought to the
+// middle of the view (last, as focusing scrolls too); one about no field of the form is shown as any other. Each is
+// cleared by any edit (withdraw).
 function failField (e) {
-  if (!FIELDS.includes(e?.field)) return fail(e)
+  if (!FIELDS.includes(e.field)) return fail(e)
   const p = $(`${e.field}-error`)
   p.textContent = e.message
   p.hidden = false
-  p.scrollIntoView({ block: 'center' })
   $(e.field).focus()
+  p.scrollIntoView({ block: 'center' })
 }
 // What is pasted is trimmed: a key loses every space and line break inside it too (a key copied from a terminal may be
 // wrapped), the other fields only the space around them. Then it goes in as typed text would, withdrawing what was open.
@@ -538,19 +542,18 @@ for (const id of FIELDS.slice(0, 4)) {
     if (typeof pasted !== 'string') return
     ev.preventDefault()
     const el = $(id)
-    el.setRangeText(id === 'subject' ? pasted.replace(/\s+/g, '') : pasted.trim(), el.selectionStart, el.selectionEnd, 'end')
-    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.setRangeText(id === 'subject' ? pasted.replace(/\s/g, '') : pasted.trim(), el.selectionStart, el.selectionEnd, 'end')
+    el.dispatchEvent(new Event('input')) // heard by the field's own listener, which withdraws
   })
 }
 
 async function signDelegation () {
   const r = pending.delegation
   if (r === null || lapsed(r.delegations) || await changedElsewhere()) return
-  const d = r.delegations[0]
   $('error').textContent = ''
   // The application that asked for this worker's key, and for a secret, is given it from the same assertion, if the
   // person leaves it ticked.
-  const asked = request !== null && request.subject === d.body.subject
+  const asked = request !== null && asks(request, r.delegations)
   const secret = asked && request.sealTo !== undefined && $('give-secret').checked
   try {
     const s = await signed(r.covers, secret ? { prf: { eval: { first: secretInput(request.from) } } } : undefined)

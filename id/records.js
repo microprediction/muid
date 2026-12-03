@@ -14,7 +14,8 @@ import { checkEd25519Key } from '../src/ed25519.js'
 const SPKI_P256 = '3059301306072a8648ce3d020106082a8648ce3d030107034200'
 const ASSERT_PREFIX = 'muid/v1/assert\n'
 const SCOPE = /^[a-z][a-z0-9_.:-]{0,63}$/
-export const MAX_LIFETIME = 604_800 // 7 days: the id page gives machines at most this (decision 3)
+export const MAX_LIFETIME = 15_552_000 // 180 days: a named worker's longest delegation (decision 3, Peter 2026-12-02)
+export const SIGNIN_DAYS = 7 // an application's sign-in request asks for at most this; a worker request for 180
 const ID = /^[0-9a-f]{64}$/
 
 // What the page kept in storage, read back as untrusted (anything on this origin may have written it): a root of its
@@ -96,7 +97,7 @@ export function delegation ({ agent, identity, membership, root, subject, aud, s
     throw refused('scopes', 'scopes must be 1 to 16 lower-case names')
   }
   if (list.includes('attest')) throw refused('scopes', 'the attest scope is not granted to a worker') // SPEC §8
-  if (!Number.isSafeInteger(lifetime) || lifetime < 1 || lifetime > MAX_LIFETIME) throw refused('days', 'the lifetime must be 1 second to 7 days')
+  if (!Number.isSafeInteger(lifetime) || lifetime < 1 || lifetime > MAX_LIFETIME) throw refused('days', 'the lifetime must be 1 second to 180 days')
   const body = { agent, identity, membership, root, subject, aud, scopes: list, nbf: now, exp: now + lifetime }
   return { body, ...seal('delegation', body) }
 }
@@ -104,10 +105,13 @@ export function delegation ({ agent, identity, membership, root, subject, aud, s
 // SPEC §8: an application sends the person to the page with its request in the fragment, `#muid-request=` and the
 // base64url of a JSON object, and is answered in the fragment of its own `return` address. A request only fills the
 // page's form: what is signed is reviewed and signed as anything typed there is. The request, with `from` (the
-// origin of its return address, to show); null for a fragment that is no request; anything else is refused.
+// origin of its return address, to show); null for a fragment that is no request; anything else is refused. A request
+// with `worker: true` is for a named worker (a scheduled job, say): up to 180 days rather than a sign-in's 7, never with
+// a secret, and answered only if what is signed is no more than it asked (`asks`).
 const REQUEST = '#muid-request='
 const REQUEST_KEYS = 'agent,aud,days,return,scopes,state,subject,v'
 const SECRET_KEYS = 'agent,aud,days,return,scopes,seal_to,state,subject,v'
+// Stryker disable next-line Regex: equivalent in sealKey; another character at an end makes no point (the first is B, the last has two zero bits, atob drops spaces)
 const B64U = /^[A-Za-z0-9_-]+$/
 // A P-256 public key as the application gives it (base64url of its uncompressed point), or undefined.
 function sealKey (text) {
@@ -116,9 +120,7 @@ function sealKey (text) {
     const bytes = fromB64u(text)
     p256.Point.fromBytes(bytes).assertValidity() // of 65 bytes, only an uncompressed point is read
     return text
-  } catch {
-    return undefined
-  }
+  } catch { /* not a point: undefined, as the function ends */ }
 }
 const MAX_REQUEST = 8192
 const short = (x) => typeof x === 'string' && x.length >= 1 && x.length <= 64
@@ -137,16 +139,27 @@ export function readRequest (fragment) {
     throw refused
   }
   const many = Object.hasOwn(r, 'auds') // an object: JSON gives no other value with a return address
-  const keys = Object.keys(r).sort().join().replace(',auds,', ',aud,') // `auds` sorts where `aud` does
+  const worker = Object.hasOwn(r, 'worker')
+  if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused
+  const keys = Object.keys(r).filter((k) => k !== 'worker').sort().join().replace(',auds,', ',aud,') // `auds` sorts where `aud` does
   if ((keys !== REQUEST_KEYS && keys !== SECRET_KEYS) || (many ? !audiences(r.auds) : !audience(r.aud)) || (keys === SECRET_KEYS && sealKey(r.seal_to) === undefined) || r.v !== 1 || !short(r.agent) || typeof r.subject !== 'string' || !ID.test(r.subject) ||
     !Array.isArray(r.scopes) || r.scopes.length < 1 || r.scopes.length > 16 || !r.scopes.every(short) ||
-    !Number.isSafeInteger(r.days) || r.days < 1 || r.days > 7 || typeof r.state !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(r.state) ||
+    !Number.isSafeInteger(r.days) || r.days < 1 || r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS) || typeof r.state !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(r.state) ||
     // The return address as the browser would go to it, and nothing a reader could mistake: https (http at localhost
     // alone), no name or password, no fragment of its own.
     r.return.length > 2048 || to.href !== r.return || (to.protocol !== 'https:' && !(to.protocol === 'http:' && to.hostname === 'localhost')) ||
     to.username !== '' || to.password !== '' || r.return.includes('#')) throw refused
   const read = { agent: r.agent, subject: r.subject, ...(many ? { auds: [...r.auds] } : { aud: r.aud }), scopes: [...r.scopes], days: r.days, return: r.return, state: r.state, from: to.origin }
-  return keys === SECRET_KEYS ? { ...read, sealTo: r.seal_to } : read
+  return keys === SECRET_KEYS ? { ...read, sealTo: r.seal_to } : worker ? { ...read, worker: true } : read
+}
+// Whether delegations signed are what a request asked: its worker's key, and for a worker request no more than it
+// named: its agent, its audiences in its order, scopes among its own, and a lifetime within its days. The page answers
+// the application only then; otherwise it stays and shows the hand-off (an edit made it the person's, not the app's).
+export function asks (request, delegations) {
+  const auds = audiencesOf(request)
+  return delegations.length === auds.length && delegations.every(({ body: b }, i) => b.subject === request.subject &&
+    (request.worker !== true || (b.agent === request.agent && b.aud === auds[i] && b.scopes.every((s) => request.scopes.includes(s)) &&
+      b.exp - b.nbf <= request.days * 86_400)))
 }
 // The audiences a request names, in its order.
 export const audiencesOf = (request) => request.auds ?? [request.aud]
@@ -389,14 +402,11 @@ export function firstRootIdentities ({ authenticatorData, clientDataJSON, signat
   const digest = sha256(message)
   const out = []
   let sig
-  try {
-    sig = p256.Signature.fromBytes(new Uint8Array(signature), 'der')
-  } catch {
-    return out
-  }
+  try { sig = p256.Signature.fromBytes(new Uint8Array(signature), 'der') } catch { /* no signature: each bit below finds no key */ }
   for (const bit of [0, 1]) {
     try {
       const id = identityOf(rootIdOf(rpId, hex(sig.addRecoveryBit(bit).recoverPublicKey(digest).toBytes(false))))
+      // Stryker disable next-line ConditionalExpression: equivalent; the two bits recover two keys, so two identities
       if (!out.includes(id)) out.push(id)
     } catch { /* no key for this bit */ }
   }

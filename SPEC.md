@@ -937,7 +937,7 @@ rotation and the expiry boundary.
 **The id page (`id/`).** A static page with a strict CSP (scripts from its own origin, plus the import map by its
 hash; no inline handlers), using the core's own modules through an import map. It creates an identity — a resident
 ES256 passkey with user verification; the root record from its public key, kept in this browser — and authorises a
-worker: the user gives the agent's name (D8), the worker's Ed25519 key, the audience, scopes (never `attest`) and a lifetime of at most 7 days (decision 3); the page
+worker: the user gives the agent's name (D8), the worker's Ed25519 key, the audience, scopes (never `attest`) and a lifetime of at most 180 days (decision 3); the page
 shows the fields of the exact payload it will ask the passkey to sign (I4), any edit withdraws it, and a signature
 that returns after an edit is discarded. One assertion (W1 challenge, user verification required, the identity's
 own credential only) signs it, and the page hands the worker the payload and assertion; the worker adds its own
@@ -1118,7 +1118,13 @@ replaces a lost one by recovery is a new root, so its secret is new too: an appl
 passkey and not expect the old secret back.
 
 **A request from an application.** An application may send the person to the page with its request in the
-fragment: `#muid-request=` and the base64url of `{ v: 1, agent, subject, aud, scopes, days, return, state }`. The
+fragment: `#muid-request=` and the base64url of `{ v: 1, agent, subject, aud, scopes, days, return, state }`, `days`
+1 to 7. A request for a named worker (a scheduled job, say) adds `worker: true`: then `days` is 1 to 180, it asks for
+no secret, and it is answered only when what is signed is no more than it asked — its worker's key, its agent, its
+audiences in its order, scopes among its own and a lifetime within its days; an edit beyond that makes the hand-off
+the person's, shown and not sent. Its answer reaches a server through the application's own page at `return` (the
+page's `connect-src` is its own origin alone, so it posts to nobody). The review says when the delegation expires as
+a date in the person's own zone. The
 request only fills the Authorise form, once the page has an identity (one who has none makes it first): the page says
 who asked, by the origin of the `return` address, and, as soon as the witness knows the identity, shows the review
 without being asked, since nothing in the form is left for the person to type. Nothing is signed by arriving. What
@@ -1188,11 +1194,13 @@ is the demo's limit, by design, and no property of the core or the adapter depen
    different records could fork; settlement and one anchor per epoch close that, and an explicit contest record keeps
    an honest owner from ending their own identity by accident.
 3. **Lifetimes — decided: batched renewal.** Delegations to the user's own devices and to apps last at most 30 days
-   (`maxLifetime` = 2,592,000 s); the id page gives machines at most 7 days. One passkey prompt renews every delegate
+   (`maxLifetime` = 2,592,000 s); an application's sign-in request asks for at most 7 days. A named worker's delegation
+   (the worker form, or a request with `worker: true`) lasts at most 180 days (Peter's decision, 2026-12-02): a relying
+   party that takes workers sets `maxLifetime` up to 15,552,000 s, its configuration as ever, and that is the ceiling. One passkey prompt renews every delegate
    at once (W0 covers up to 8 records), so expiry keeps doing the revocation work (F4) at the cost of a periodic
    prompt. `skew` is 60 s. Attestations last at most 365 days.
 4. **Machine autonomy — decided for version 1: seven days, and scope policy is the relying party's.** A machine acts
-   without approval for as long as its delegation lasts: at most 7 days from the id page (decision 3), renewed by one
+   without approval for as long as its delegation lasts: at most 7 days for a sign-in, 180 for a named worker (decision 3), renewed by one
    passkey prompt. Which scopes are safe to hold unattended is not the core's to say: a scope's meaning belongs to
    the relying party (the core checks only that the scope asked for is listed), which may refuse a scope to any delegation or ask for a shorter window. Longer unattended
    running (decision 13, Part B) is left to a later version.

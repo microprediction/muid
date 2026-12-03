@@ -44,6 +44,7 @@ export const NIGHTLY = [
   ['stryker.id-page-16.config.json'],
   ['stryker.id-page-17.config.json'],
   ['stryker.id-page-18.config.json'],
+  ['stryker.id-page-19.config.json'],
   ['stryker.membership.config.json'],
   ['stryker.witness-1.config.json'],
   ['stryker.witness-2.config.json'],
