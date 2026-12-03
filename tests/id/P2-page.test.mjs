@@ -343,6 +343,8 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
   const t = await open()
   try {
     await createIdentity(t.page)
+    // Room above and below the form, so that a field brought to the edge of the view and one brought to its middle differ.
+    await t.page.evaluate(() => { for (const at of ['afterbegin', 'beforeend']) document.body.insertAdjacentHTML(at, `<div style="height:${2 * innerHeight}px"></div>`) })
     await authorise(t.page, { aud: 'https://App.example' })
     await fieldError(t.page, 'aud')
     assert.equal(await t.page.textContent('#aud-error'), 'the audience must be an origin, such as https://app.example')

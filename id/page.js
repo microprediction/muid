@@ -523,15 +523,16 @@ async function review () {
 }
 $('review').addEventListener('click', () => review())
 
-// The worker form's refusals are shown under the field they are about, brought into view, and the field focused; one
-// about no field of the form is shown as any other. Each is cleared by any edit (withdraw).
+// The worker form's refusals are shown under the field they are about, the field focused, and the refusal brought to the
+// middle of the view (last, as focusing scrolls too); one about no field of the form is shown as any other. Each is
+// cleared by any edit (withdraw).
 function failField (e) {
   if (!FIELDS.includes(e.field)) return fail(e)
   const p = $(`${e.field}-error`)
   p.textContent = e.message
   p.hidden = false
-  p.scrollIntoView({ block: 'center' })
   $(e.field).focus()
+  p.scrollIntoView({ block: 'center' })
 }
 // What is pasted is trimmed: a key loses every space and line break inside it too (a key copied from a terminal may be
 // wrapped), the other fields only the space around them. Then it goes in as typed text would, withdrawing what was open.
