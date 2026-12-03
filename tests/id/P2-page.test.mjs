@@ -244,6 +244,7 @@ const freeStoreIn = (page) => page.evaluate(() => { globalThis.holding = false; 
 // Tells every tab's page that a key changed, whether or not it did.
 const tell = (page, key) => page.evaluate((key) => { const c = new BroadcastChannel('muid-store:muid'); c.postMessage(key); c.close() }, key)
 
+const fieldError = (page, field) => page.waitForSelector(`#${field}-error:not([hidden])`)
 const errorShown = (page) => page.waitForFunction(() => document.getElementById('error').textContent !== '')
 
 async function createIdentity (page, name = 'test') {
@@ -339,12 +340,15 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
   try {
     await createIdentity(t.page)
     await authorise(t.page, { aud: 'https://App.example' })
-    await errorShown(t.page)
-    assert.equal(await t.page.textContent('#error'), 'the audience must be an origin, such as https://app.example')
+    await fieldError(t.page, 'aud')
+    assert.equal(await t.page.textContent('#aud-error'), 'the audience must be an origin, such as https://app.example')
+    assert.equal(await t.page.textContent('#error'), '', 'shown under its field, not at the foot of the page')
+    assert.equal(await t.page.evaluate(() => document.activeElement.id), 'aud', 'the field is focused')
     assert.equal(await t.page.isHidden('#review-panel'), true)
     await authorise(t.page)
     await t.page.waitForSelector('#review-panel:not([hidden])')
     assert.equal(await t.page.textContent('#error'), '')
+    assert.equal(await t.page.isHidden('#aud-error'), true, 'a review clears what was refused')
     await t.page.fill('#scopes', 'admin')
     assert.equal(await t.page.isHidden('#review-panel'), true, 'an edit withdraws the reviewed delegation')
     await t.page.evaluate(() => document.getElementById('sign').click())
@@ -355,11 +359,30 @@ test('I4: what is shown is what is signed; any change withdraws it, and refusals
     await t.page.fill('#agent', 'scorer')
     assert.equal(await t.page.isHidden('#review-panel'), true, 'renaming the agent withdraws it too')
     await authorise(t.page, { agent: 'My agent' })
-    await errorShown(t.page)
-    assert.equal(await t.page.textContent('#error'), "the agent's name must be a lower-case name, such as forecaster")
+    await fieldError(t.page, 'agent')
+    assert.equal(await t.page.textContent('#agent-error'), "the agent's name must be a lower-case name, such as forecaster")
     await authorise(t.page, { subject: 'x' })
-    await errorShown(t.page)
-    assert.equal(await t.page.textContent('#error'), "the worker's key must be an Ed25519 public key, 64 hex digits")
+    await fieldError(t.page, 'subject')
+    assert.equal(await t.page.textContent('#subject-error'), "the worker's key must be an Ed25519 public key, 64 hex digits: 1 was given")
+    assert.equal(await t.page.isHidden('#agent-error'), true, 'only the field refused shows a refusal')
+    // A key pasted with spaces and a line break inside it (wrapped in a terminal) goes in without them, and an edit
+    // clears the refusal
+    await t.page.fill('#subject', '')
+    await t.page.focus('#subject')
+    await t.page.evaluate((k) => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', ` ${k.slice(0, 30)}\n  ${k.slice(30)} \n`)
+      document.getElementById('subject').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, SUBJECT)
+    assert.equal(await t.page.inputValue('#subject'), SUBJECT)
+    assert.equal(await t.page.isHidden('#subject-error'), true, 'the paste is an edit: the refusal is cleared')
+    await t.page.focus('#aud')
+    await t.page.evaluate(() => {
+      const el = document.getElementById('aud'); el.value = ''
+      const dt = new DataTransfer(); dt.setData('text/plain', '  https://app.example  https://b.example \n')
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    })
+    assert.equal(await t.page.inputValue('#aud'), 'https://app.example  https://b.example', 'other fields lose only the space around them')
   } finally {
     await t.close()
   }
@@ -4174,7 +4197,7 @@ test('an application\'s request: it waits for an identity, fills the form and sh
     assert.deepEqual(await fields(), ['', '', '', '', '7'])
     // It stays said, whatever is done next on the page.
     await t.page.click('#review')
-    await errorShown(t.page)
+    await fieldError(t.page, 'agent')
     assert.equal(await t.page.isHidden('#request-unread'), false)
     // No request: nothing of one is shown, and a worker authorised is handed over here.
     await t.page.goto('about:blank')
@@ -4783,7 +4806,8 @@ test('a request for several audiences: all shown, one passkey prompt signs a del
     assert.equal(await t.page.textContent('#show-aud'), AUDS.join(' '))
     await t.page.fill('#aud', `${AUDS[0]} ${AUDS[0]}`)
     await t.page.click('#review')
-    await errorIs(t.page, 'an audience is named twice')
+    await fieldError(t.page, 'aud')
+    assert.equal(await t.page.textContent('#aud-error'), 'an audience is named twice')
     assert.equal(await t.page.isHidden('#review-panel'), true)
     // Another key authorised at several audiences: the application is not answered, and the hand-offs are shown
     // here, one line for each.

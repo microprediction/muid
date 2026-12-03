@@ -24,8 +24,8 @@ const TWINS = [
   ['any-algorithm', 'a passkey of another algorithm becomes a root', [["  if (alg !== -7) throw new Error('the passkey must use ES256 (P-256)')\n", '']], 'records.js'],
   ['scopes-unsorted', 'scopes are signed in the order typed', [['const list = [...new Set(scopes)].sort()', 'const list = [...new Set(scopes)]']], 'records.js'],
   ['lifetime-unbounded', 'a delegation may outlive 30 days', [['lifetime > MAX_LIFETIME', 'lifetime > 10 * MAX_LIFETIME']], 'records.js'],
-  ['attest-granted', 'a worker may be granted attest', [["  if (list.includes('attest')) throw new Error('the attest scope is not granted to a worker') // SPEC §8\n", '']], 'records.js'],
-  ['audience-unchecked', 'any audience text is signed', [["  if (!isCanonicalOrigin(aud)) throw new Error('the audience must be an origin, such as https://app.example')\n", '']], 'records.js'],
+  ['attest-granted', 'a worker may be granted attest', [["  if (list.includes('attest')) throw refused('scopes', 'the attest scope is not granted to a worker') // SPEC §8\n", '']], 'records.js'],
+  ['audience-unchecked', 'any audience text is signed', [["  if (!isCanonicalOrigin(aud)) throw refused('aud', 'the audience must be an origin, such as https://app.example')\n", '']], 'records.js'],
   ['rename-keeps-review', 'renaming the agent leaves the reviewed delegation signable', [["for (const id of ['agent', 'subject',", "for (const id of ['subject',"]], 'page.js'],
   ['agent-not-shown', 'the agent is signed but not shown in the review (I4)', [["    $('show-agent').textContent = d.body.agent\n", '']], 'page.js'],
   ['edit-keeps-review', 'an edit leaves the reviewed delegation signable', [["for (const id of ['agent', 'subject', 'aud', 'scopes', 'days', 'new-root', 'cosign-payload',", "for (const id of ['new-root', 'cosign-payload',"]], 'page.js'],
@@ -192,7 +192,16 @@ const TWINS = [
   ['lost-store-review-stays', "a review stays open in a page whose store was lost", [["    store = await openStore('muid', () => {\n      withdraw()\n", "    store = await openStore('muid', () => {\n"]], 'page.js'],
   ['lost-store-still-offers', "a page whose store was lost goes on offering what it cannot keep", [["      REFUSAL = 'A newer version of this page has taken its storage, or the browser has cleared it: reload this page.'\n", ""]], 'page.js'],
   ['add-wait-keeps', "a new passkey's review edited while the witness is asked is shown all the same", [["    if (asked !== withdrawals) return // withdrawn while the witness was asked\n    const c = addRoot(", "    const c = addRoot("]], 'page.js'],
-  ['late-refusal-shown', "a refusal of a worker's review already withdrawn is shown", [["    $('review-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('review-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
+  // The worker form's refusals under their fields (muid#277): shown at the page's foot, left after an edit, the key's
+  // length not said, a paste not trimmed.
+  ['field-error-at-foot', "a refusal of the worker form is shown at the page's foot", [["  if (!FIELDS.includes(e?.field)) return fail(e)\n", "  return fail(e)\n"]], 'page.js'],
+  ['field-error-kept', 'a refusal under a field stays after an edit', [["  for (const id of FIELDS) { $(`${id}-error`).textContent = ''; $(`${id}-error`).hidden = true }\n", '']], 'page.js'],
+  ['field-not-focused', 'the refused field is not focused', [["  $(e.field).focus()\n", '']], 'page.js'],
+  ['key-length-unsaid', "a key of the wrong length is not told how long it was", [["${subject.length} ${subject.length === 1 ? 'was' : 'were'} given", "given"]], 'records.js'],
+  ['paste-untrimmed', 'a pasted key keeps its spaces and line breaks', [["pasted.replace(/\\s+/g, '')", 'pasted']], 'page.js'],
+  ['paste-key-ends-only', 'a pasted key loses only the space around it', [["pasted.replace(/\\s+/g, '')", 'pasted.trim()']], 'page.js'],
+  ['paste-others-untrimmed', 'other pasted fields keep the space around them', [[": pasted.trim(), el.selectionStart", ": pasted, el.selectionStart"]], 'page.js'],
+  ['late-refusal-shown', "a refusal of a worker's review already withdrawn is shown", [["    $('review-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) failField(e) }", "    $('review-panel').hidden = false\n  } catch (e) { failField(e) }"]], 'page.js'],
   ['renew-late-refusal-shown', "a refusal of a renewal already withdrawn is shown", [["    $('renew-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('renew-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
   ['add-late-refusal-shown', "a refusal of a new passkey's review already withdrawn is shown", [["    $('add-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('add-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
   ['create-loser-registers', "a Create that found another tab's root there goes on to register it", [["    if (!await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))) return\n", "    await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))\n"]], 'page.js'],
@@ -254,7 +263,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 188, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 195, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -263,7 +272,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
       assert.ok(r.pass >= 14, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 188, 'twin count')
+    assert.equal(jobs.length, 195, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

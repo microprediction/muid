@@ -407,6 +407,8 @@ function lapsed (delegations) {
   return true
 }
 
+// The worker form's fields, each with a line under it for its refusals.
+const FIELDS = ['agent', 'subject', 'aud', 'scopes', 'days']
 // Counts withdrawals: a review that waited for the witness goes on only if nothing was withdrawn meanwhile.
 let withdrawals = 0
 function withdraw () {
@@ -423,6 +425,7 @@ function withdraw () {
   pending.rescue = null
   for (const id of ['review-panel', 'handoff', 'add-panel', 'add-handoff', 'cosign-panel', 'renew-panel', 'renew-handoffs', 'designate-panel', 'designate-handoff', 'recovery-cosign-panel', 'proof-panel', 'proof', 'recover-panel', 'rescue-panel', 'card']) $(id).hidden = true
   $('error').textContent = ''
+  for (const id of FIELDS) { $(`${id}-error`).textContent = ''; $(`${id}-error`).hidden = true }
 }
 
 async function create (joining) {
@@ -513,9 +516,32 @@ async function review () {
     const old = retired(workers, d.body)
     $('show-retires').textContent = old.length === 0 ? '' : `This replaces the key remembered for ${d.body.agent}, ${old.join()}: that key will no longer be renewed here. It keeps working until what it was given expires, unless it is revoked.`
     $('review-panel').hidden = false
-  } catch (e) { if (asked === withdrawals) fail(e) } // a refusal of what was withdrawn is not shown
+  } catch (e) { if (asked === withdrawals) failField(e) } // a refusal of what was withdrawn is not shown
 }
 $('review').addEventListener('click', () => review())
+
+// The worker form's refusals are shown under the field they are about, brought into view, and the field focused; one
+// about no field of the form is shown as any other. Each is cleared by any edit (withdraw).
+function failField (e) {
+  if (!FIELDS.includes(e?.field)) return fail(e)
+  const p = $(`${e.field}-error`)
+  p.textContent = e.message
+  p.hidden = false
+  p.scrollIntoView({ block: 'center' })
+  $(e.field).focus()
+}
+// What is pasted is trimmed: a key loses every space and line break inside it too (a key copied from a terminal may be
+// wrapped), the other fields only the space around them. Then it goes in as typed text would, withdrawing what was open.
+for (const id of FIELDS.slice(0, 4)) {
+  $(id).addEventListener('paste', (ev) => {
+    const pasted = ev.clipboardData?.getData('text/plain')
+    if (typeof pasted !== 'string') return
+    ev.preventDefault()
+    const el = $(id)
+    el.setRangeText(id === 'subject' ? pasted.replace(/\s+/g, '') : pasted.trim(), el.selectionStart, el.selectionEnd, 'end')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
 
 async function signDelegation () {
   const r = pending.delegation

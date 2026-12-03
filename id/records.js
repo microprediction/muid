@@ -78,21 +78,25 @@ export function assertion (covers, { authenticatorData, clientDataJSON, signatur
   return { covers: [...covers], authenticator_data: b64u(authenticatorData), client_data_json: b64u(clientDataJSON), signature: b64u(signature) }
 }
 
+// A refusal of what was entered, naming the worker form's field it is about (the page shows it there).
+const refused = (field, message) => Object.assign(new Error(message), { field })
+
 // A delegation to a worker's Ed25519 key, from `now` for `lifetime` seconds: { body, payload, id }. Scopes are
 // sorted and duplicates dropped; anything the verifier would refuse is refused here first, with a reason to show.
 export function delegation ({ agent, identity, membership, root, subject, aud, scopes, now, lifetime }) {
   // Decision 13: the light identity the worker is, by a name of a scope's form; its key may change, the name stays.
-  if (typeof agent !== 'string' || !SCOPE.test(agent)) throw new Error("the agent's name must be a lower-case name, such as forecaster")
+  if (typeof agent !== 'string' || !SCOPE.test(agent)) throw refused('agent', "the agent's name must be a lower-case name, such as forecaster")
   if (!checkEd25519Key(subject).ok) { // 64 lower-case hex digits, a point on the curve
-    throw new Error("the worker's key must be an Ed25519 public key, 64 hex digits")
+    const given = typeof subject === 'string' && subject.length !== 64 ? `: ${subject.length} ${subject.length === 1 ? 'was' : 'were'} given` : ''
+    throw refused('subject', `the worker's key must be an Ed25519 public key, 64 hex digits${given}`)
   }
-  if (!isCanonicalOrigin(aud)) throw new Error('the audience must be an origin, such as https://app.example')
+  if (!isCanonicalOrigin(aud)) throw refused('aud', 'the audience must be an origin, such as https://app.example')
   const list = [...new Set(scopes)].sort()
   if (list.length < 1 || list.length > 16 || !list.every((s) => typeof s === 'string' && SCOPE.test(s))) {
-    throw new Error('scopes must be 1 to 16 lower-case names')
+    throw refused('scopes', 'scopes must be 1 to 16 lower-case names')
   }
-  if (list.includes('attest')) throw new Error('the attest scope is not granted to a worker') // SPEC §8
-  if (!Number.isSafeInteger(lifetime) || lifetime < 1 || lifetime > MAX_LIFETIME) throw new Error('the lifetime must be 1 second to 7 days')
+  if (list.includes('attest')) throw refused('scopes', 'the attest scope is not granted to a worker') // SPEC §8
+  if (!Number.isSafeInteger(lifetime) || lifetime < 1 || lifetime > MAX_LIFETIME) throw refused('days', 'the lifetime must be 1 second to 7 days')
   const body = { agent, identity, membership, root, subject, aud, scopes: list, nbf: now, exp: now + lifetime }
   return { body, ...seal('delegation', body) }
 }
@@ -184,8 +188,8 @@ export async function sealSecret (secret, request, subtle = globalThis.crypto.su
 // One delegation for each audience, identical but for it, and their ids, sorted, for the one assertion that signs
 // them all (W0): { delegations, covers }.
 export function delegations (auds, fields) {
-  if (auds.length < 1 || auds.length > MAX_BATCH) throw new Error(`name 1 to ${MAX_BATCH} audiences`)
-  if (new Set(auds).size !== auds.length) throw new Error('an audience is named twice')
+  if (auds.length < 1 || auds.length > MAX_BATCH) throw refused('aud', `name 1 to ${MAX_BATCH} audiences`)
+  if (new Set(auds).size !== auds.length) throw refused('aud', 'an audience is named twice')
   const list = auds.map((aud) => delegation({ ...fields, aud }))
   return { delegations: list, covers: list.map((d) => d.id).sort() }
 }

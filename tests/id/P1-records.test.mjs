@@ -108,10 +108,11 @@ test('what the core would refuse is refused first, with a reason to show', () =>
   const base = { agent: 'worker', identity: 'a'.repeat(64), membership: 'a'.repeat(64), root: 'b'.repeat(64), subject: SUBJECT, aud: 'https://app.example',
     scopes: ['post'], now: NOW, lifetime: 3600 }
   const refusals = [
-    [{ subject: 'x' }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
+    [{ subject: 'x' }, "the worker's key must be an Ed25519 public key, 64 hex digits: 1 was given"],
     [{ subject: SUBJECT.toUpperCase() }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
     [{ subject: 'x' + SUBJECT.slice(1) }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
-    [{ subject: SUBJECT + '0' }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
+    [{ subject: SUBJECT.slice(1) }, "the worker's key must be an Ed25519 public key, 64 hex digits: 63 were given"],
+    [{ subject: SUBJECT + '0' }, "the worker's key must be an Ed25519 public key, 64 hex digits: 65 were given"],
     [{ subject: 1 }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
     [{ subject: '0'.repeat(63) + '2' }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
     [{ agent: '' }, "the agent's name must be a lower-case name, such as forecaster"],
@@ -127,7 +128,7 @@ test('what the core would refuse is refused first, with a reason to show', () =>
     [{ scopes: [['post']] }, 'scopes must be 1 to 16 lower-case names'],
     [{ scopes: ['post!'] }, 'scopes must be 1 to 16 lower-case names'],
     [{ scopes: ['a'.repeat(65)] }, 'scopes must be 1 to 16 lower-case names'],
-    [{ subject: 'x' + SUBJECT }, "the worker's key must be an Ed25519 public key, 64 hex digits"],
+    [{ subject: 'x' + SUBJECT }, "the worker's key must be an Ed25519 public key, 64 hex digits: 65 were given"],
     [{ scopes: Array.from({ length: 17 }, (_, i) => `s${i}`) }, 'scopes must be 1 to 16 lower-case names'],
     [{ lifetime: 0 }, 'the lifetime must be 1 second to 7 days'],
     [{ lifetime: MAX_LIFETIME + 1 }, 'the lifetime must be 1 second to 7 days'],
@@ -135,7 +136,9 @@ test('what the core would refuse is refused first, with a reason to show', () =>
     // Found by review: SPEC §8 never grants attest this way.
     [{ scopes: ['post', 'attest'] }, 'the attest scope is not granted to a worker'],
   ]
-  for (const [over, message] of refusals) assert.throws(() => delegation({ ...base, ...over }), { message }, JSON.stringify(over))
+  // each names the worker form's field it is about, which the page shows it under
+  const field = (over) => ({ lifetime: 'days' })[Object.keys(over)[0]] ?? Object.keys(over)[0]
+  for (const [over, message] of refusals) assert.throws(() => delegation({ ...base, ...over }), { message, field: field(over) }, JSON.stringify(over))
   for (const ok of [{ lifetime: 1 }, { lifetime: MAX_LIFETIME }, { scopes: Array.from({ length: 16 }, (_, i) => `s${String(i).padStart(2, '0')}`) }]) {
     assert.doesNotThrow(() => delegation({ ...base, ...ok }), JSON.stringify(ok).slice(0, 40))
   }
@@ -493,9 +496,9 @@ test('a request for several audiences: `auds` in place of `aud`, 1 to 8 each onc
   assert.deepEqual(r.covers, r.delegations.map((d) => d.id).sort())
   assert.equal(delegations(eight, fields).covers.length, MAX_BATCH)
   assert.deepEqual(delegations(['https://a.example'], fields).delegations.map((d) => d.body.aud), ['https://a.example'])
-  assert.throws(() => delegations([], fields), { message: `name 1 to ${MAX_BATCH} audiences` })
+  assert.throws(() => delegations([], fields), { message: `name 1 to ${MAX_BATCH} audiences`, field: 'aud' })
   assert.throws(() => delegations([...eight, 'https://s8.example'], fields), { message: `name 1 to ${MAX_BATCH} audiences` })
-  assert.throws(() => delegations(['https://a.example', 'https://a.example'], fields), { message: 'an audience is named twice' })
+  assert.throws(() => delegations(['https://a.example', 'https://a.example'], fields), { message: 'an audience is named twice', field: 'aud' })
   assert.throws(() => delegations(['https://a.example', 'a.example'], fields), { message: 'the audience must be an origin, such as https://app.example' })
 })
 
