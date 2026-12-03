@@ -611,7 +611,8 @@ test('an application\'s secret: asked for by a key to seal it to, from the prf o
   const box = await sealSecret(secret, asked)
   assert.deepEqual(Object.keys(box), ['epk', 'iv', 'ct'])
   assert.deepEqual([Buffer.from(box.epk, 'base64url').length, Buffer.from(box.iv, 'base64url').length, Buffer.from(box.ct, 'base64url').length], [65, 12, 48])
-  const openWith = async (key, { state = 'S-1', origin = 'https://app.example' } = {}) => {
+  const openWith = async (key, o) => openWithBox(box, key, o)
+  async function openWithBox (box, key = app.privateKey, { state = 'S-1', origin = 'https://app.example' } = {}) {
     const epk = await subtle.importKey('raw', Buffer.from(box.epk, 'base64url'), { name: 'ECDH', namedCurve: 'P-256' }, false, [])
     const shared = await subtle.deriveBits({ name: 'ECDH', public: epk }, key, 256)
     const hkdf = await subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
@@ -627,6 +628,14 @@ test('an application\'s secret: asked for by a key to seal it to, from the prf o
   const again = await sealSecret(secret, asked)
   assert.notEqual(again.epk, box.epk)
   assert.notEqual(again.iv, box.iv)
+  // Every key it makes stays in the page, none extractable: the application's key as imported, the ephemeral private
+  // key, and the keys derived (the ephemeral public key is extractable by WebCrypto's rule, and is sent).
+  const made = []
+  const keep = (k) => { made.push(...(k?.privateKey === undefined ? [k] : [k.privateKey, k.publicKey])); return k }
+  const watching = new Proxy(subtle, { get: (t, p) => (typeof t[p] !== 'function' ? t[p] : (...a) => { const r = t[p](...a); return ['importKey', 'generateKey', 'deriveKey'].includes(p) ? r.then(keep) : r }) })
+  assert.deepEqual(await openWithBox(await sealSecret(secret, asked, watching)), secret)
+  assert.deepEqual(made.map((k) => [k.type, k.algorithm.name, k.extractable]),
+    [['public', 'ECDH', false], ['private', 'ECDH', false], ['public', 'ECDH', true], ['secret', 'HKDF', false], ['secret', 'AES-GCM', false]])
 })
 
 test('the identity a passkey is the first root of, from its assertion alone: found among two candidates, and nothing from what is no signature', () => {
