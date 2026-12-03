@@ -405,12 +405,14 @@ export function firstRootIdentities ({ authenticatorData, clientDataJSON, signat
   let sig
   try {
     sig = p256.Signature.fromBytes(new Uint8Array(signature), 'der')
+  // Stryker disable next-line BlockStatement: equivalent; with no signature each bit below throws, caught, and none is found
   } catch {
     return out
   }
   for (const bit of [0, 1]) {
     try {
       const id = identityOf(rootIdOf(rpId, hex(sig.addRecoveryBit(bit).recoverPublicKey(digest).toBytes(false))))
+      // Stryker disable next-line ConditionalExpression: equivalent; the two bits recover two keys, so two identities
       if (!out.includes(id)) out.push(id)
     } catch { /* no key for this bit */ }
   }
