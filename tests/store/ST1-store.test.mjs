@@ -4,12 +4,13 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, firefox, webkit } from 'playwright-core'
+import { runTags } from '../meta/tags.mjs'
 import { serve } from '../id/serve.mjs'
 import { activate, handBack } from '../id/mutant.mjs'
 
 // The browser: Chrome unless MUID_BROWSER names Playwright's build of Firefox or WebKit.
 const ENGINE = process.env.MUID_BROWSER ?? 'chrome'
-const launch = () => ENGINE === 'chrome' ? chromium.launch({ channel: 'chrome', headless: true }) : { firefox, webkit }[ENGINE].launch({ headless: true })
+const launch = () => ENGINE === 'chrome' ? chromium.launch({ channel: 'chrome', headless: true, args: runTags() }) : { firefox, webkit }[ENGINE].launch({ headless: true })
 
 const opened = new Set()
 after(async () => { await Promise.all([...opened].map((end) => end())) })

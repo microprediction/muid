@@ -5,6 +5,7 @@ import { test as nodeTest, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { chromium } from 'playwright-core'
+import { runTags } from '../meta/tags.mjs'
 import { generateKeyPairSync, createPrivateKey, createHash } from 'node:crypto'
 import { p256 } from '@noble/curves/nist.js'
 import { records as pageRecords } from './impl.mjs'
@@ -67,7 +68,7 @@ async function open ({ init, closed = false, apps } = {}) {
     contestWindow: 60, skew: 60, maxLifetime: 2_592_000 })
   const real = witnessService({ witness: w, holdings: memoryHoldings(), log: memoryLog(), clock, headInterval: 0 })
   holder.svc = real
-  shared ??= chromium.launch({ channel: 'chrome', headless: true })
+  shared ??= chromium.launch({ channel: 'chrome', headless: true, args: runTags() })
   const browser = await shared
   const contexts = []
   const end = async () => { opened.delete(end); await Promise.all(contexts.map((c) => c.close())); site.close() }
