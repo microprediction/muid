@@ -289,6 +289,8 @@ test('create an identity and authorise a worker: the core, the witness and the v
     assert.equal(await t.page.textContent('#show-subject'), SUBJECT)
     const exp = Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000
     assert.match(await t.page.textContent('#show-exp'), /^\d{1,2} [A-Z][a-z]+ \d{4} at \d{2}:\d{2} \S+$/, 'the expiry as a date a person reads')
+    const said = await t.page.evaluate(() => new Date(document.getElementById('show-exp').dateTime).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }))
+    assert.equal(await t.page.textContent('#show-exp'), said, 'the same time as its datetime says, in the page\'s zone')
     assert.ok(Math.abs(exp - (Date.now() / 1000 + 86_400)) < 120)
     assert.equal(await t.page.isHidden('#handoff-copy'), true, 'nothing to copy before anything is handed over')
     await t.page.click('#sign')
@@ -4281,6 +4283,7 @@ test('an identity opened with a passkey this device has: only the identity\'s ow
     await b.page.click('#open-button')
     await b.page.waitForSelector('#identity:not([hidden])')
     await statusIs(b.page, 'Opened with your passkey.')
+    assert.equal(await b.page.textContent('#error'), '', 'the refusal before it withdrawn')
     assert.equal(await b.page.textContent('#identity-id'), a.identity)
     const kept = await held(b.page, 'root')
     assert.deepEqual([kept.text, kept.identity, kept.registered, kept.joining, kept.credential], [a.text, a.identity, true, false, credentials[0].credentialId.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')])
