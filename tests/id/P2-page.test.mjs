@@ -287,7 +287,8 @@ test('create an identity and authorise a worker: the core, the witness and the v
     assert.equal(await t.page.textContent('#show-aud'), 'https://app.example')
     assert.equal(await t.page.textContent('#show-scopes'), 'post read')
     assert.equal(await t.page.textContent('#show-subject'), SUBJECT)
-    const exp = Date.parse(await t.page.textContent('#show-exp')) / 1000
+    const exp = Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000
+    assert.match(await t.page.textContent('#show-exp'), /^\d{1,2} [A-Z][a-z]+ \d{4} at \d{2}:\d{2} \S+$/, 'the expiry as a date a person reads')
     assert.ok(Math.abs(exp - (Date.now() / 1000 + 86_400)) < 120)
     assert.equal(await t.page.isHidden('#handoff-copy'), true, 'nothing to copy before anything is handed over')
     await t.page.click('#sign')
@@ -2137,7 +2138,7 @@ test('a review that has expired is not signed, and one that expires while the pa
     // One worker, a day's lifetime: a second short of a day later it is signed; at the day, it is not.
     await authorise(t.page, { agent: 'w2', subject: workerPub(2), scopes: 'post', days: '1' })
     await t.page.waitForSelector('#review-panel:not([hidden])')
-    const exp = Date.parse(await t.page.textContent('#show-exp')) / 1000
+    const exp = Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000
     const at = (time) => t.page.evaluate((ms) => { Date.now = () => ms }, time * 1000)
     await at(exp)
     await t.page.click('#sign')
@@ -4120,7 +4121,7 @@ test('an application\'s request: it waits for an identity, fills the form and sh
       await t.page.waitForSelector('#review-panel:not([hidden])')
       assert.deepEqual([await t.page.textContent('#show-agent'), await t.page.textContent('#show-aud'), await t.page.textContent('#show-scopes'), await t.page.textContent('#show-subject')],
         ['drive', 'https://node.example', 'store.blob store.ref', SUBJECT])
-      assert.equal(Math.abs(Date.parse(await t.page.textContent('#show-exp')) / 1000 - (Date.now() / 1000 + days * 86_400)) < 120, true, `${days} days`)
+      assert.equal(Math.abs(Date.parse(await t.page.getAttribute('#show-exp', 'datetime')) / 1000 - (Date.now() / 1000 + days * 86_400)) < 120, true, `${days} days`)
     }
     await reviewShows(3)
     assert.deepEqual(await shown(['request-waiting', 'request', 'request-unread', 'handoff']), [true, false, true, true])
@@ -4355,7 +4356,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 7 days.')
     assert.equal(await t.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
     assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
-    assert.deepEqual(await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f))), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
+    assert.deepEqual((await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f)))).map((x) => x.replace(/: until about .*/, '')), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
     // No passkey for this site here: said, with the way to make one.
     await t.page.click('#signin-button')
     await t.page.waitForSelector('#signin-new:not([hidden])')
@@ -4378,7 +4379,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 1 day.')
     assert.equal(await t.page.textContent('#signin-what'), '')
-    assert.equal(await t.page.textContent('#signin-exp'), '1 day from when you sign')
+    assert.match(await t.page.textContent('#signin-exp'), /^1 day from when you sign: until about \d{1,2} [A-Z][a-z]+ \d{4} at \d{2}:\d{2} \S+$/)
     await t.page.click('#signin-button')
     await answered(t.page, 'S-2')
     assert.equal((await t.cdp.send('WebAuthn.getCredentials', { authenticatorId: t.authenticatorId })).credentials[0].signCount, counted + 1, 'one prompt')
@@ -4468,6 +4469,54 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.deepEqual(await visible(f.page), ['create', 'request-waiting', 'heading'])
     assert.equal(arrivals.length, 4, 'one answer for each sign-in, none for the others')
     assert.deepEqual(t.problems.filter((p) => !/status of (404|503)/.test(p)), [])
+  } finally { await t.close() }
+})
+
+test('a worker request (muid#277): 180 days by one button, answered at its return; an edit beyond what it asked is shown, not sent', { timeout: 180_000 }, async () => {
+  const t = await open()
+  try {
+    const request = { v: 1, worker: true, agent: 'field', subject: SUBJECT, aud: 'https://n1.example', scopes: ['store.entry.agent'], days: 180, return: 'https://runner.example/intake', state: 'W-1' }
+    const link = (r) => t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+    const arrivals = []
+    await t.context.route('https://runner.example/**', async (route) => {
+      arrivals.push(route.request().url())
+      await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>runner</title>' })
+    })
+    await createIdentity(t.page)
+    await t.page.goto('about:blank')
+    await t.page.goto(link(request))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    assert.equal(await t.page.textContent('#signin-title'), 'field (via runner.example) wants to agent, for 180 days.')
+    assert.match(await t.page.textContent('#signin-exp'), /^180 days from when you sign: until about \d{1,2} [A-Z][a-z]+ \d{4} at /)
+    await t.page.click('#signin-button')
+    await t.page.waitForURL((u) => u.origin === 'https://runner.example')
+    const back = JSON.parse(Buffer.from(t.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
+    assert.equal(back.state, 'W-1')
+    assert.equal('secret' in back, false, 'a worker request asks for no secret')
+    const h = JSON.parse(back.handOff)
+    const d = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
+    assert.deepEqual([d.body.agent, d.body.aud, Array.from(d.body.scopes), d.body.subject, d.body.exp - d.body.nbf], ['field', 'https://n1.example', ['store.entry.agent'], SUBJECT, 180 * 86_400])
+    assert.equal(arrivals.length, 1)
+    // The same request, its scopes widened in the full form before signing: signed and shown here, never sent.
+    await t.page.goto('about:blank')
+    await t.page.goto(link({ ...request, state: 'W-2' }))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    await t.page.click('#signin-more')
+    await t.page.waitForSelector('#review-panel:not([hidden])')
+    await t.page.fill('#scopes', 'store.entry.agent store.ref')
+    await t.page.click('#review')
+    await t.page.waitForSelector('#review-panel:not([hidden])')
+    await t.page.click('#sign')
+    await t.page.waitForSelector('#handoff:not([hidden])')
+    assert.equal(new URL(t.page.url()).origin, t.site.origin, 'stayed on the page')
+    assert.equal(arrivals.length, 1, 'nothing more went to the runner')
+    // 181 days is no worker request; a sign-in request stays at 7
+    for (const r of [{ ...request, days: 181 }, { ...request, worker: undefined, days: 8 }]) {
+      await t.page.goto('about:blank')
+      await t.page.goto(link(r))
+      await t.page.waitForSelector('#request-unread:not([hidden])')
+      assert.equal(await t.page.isHidden('#signin'), true)
+    }
   } finally { await t.close() }
 })
 

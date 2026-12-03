@@ -5,7 +5,7 @@
 // record and the credential id are kept in this browser only. The workers it authorised are remembered here too, so
 // that one assertion renews up to eight of them at once (decision 3).
 import { openStore } from './store.js'
-import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
+import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
 
 const $ = (id) => document.getElementById(id)
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content
@@ -243,6 +243,8 @@ function show () {
 // under the identity this button makes, finds or holds), with the exact payload's fields under Details. A recovery
 // under notice, and a witness that could not be asked, are still said.
 const host = (origin) => new URL(origin).host
+// A time as a person reads it, in their own zone: "3 June 2027 at 14:05 BST".
+const plainTime = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
 function signinView (joining) {
   const on = request !== null && !full
   $('signin').hidden = !on
@@ -258,7 +260,7 @@ function signinView (joining) {
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
   $('signin-scopes').textContent = [...new Set(request.scopes)].sort().join(' ')
-  $('signin-exp').textContent = `${days} from when you sign`
+  $('signin-exp').textContent = `${days} from when you sign: until about ${plainTime(Date.now() + request.days * 86_400_000)}`
   $('signin-subject').textContent = request.subject
 }
 
@@ -510,7 +512,8 @@ async function review () {
     $('show-agent').textContent = d.body.agent
     $('show-aud').textContent = r.delegations.map((x) => x.body.aud).join(' ')
     $('show-scopes').textContent = d.body.scopes.join(' ')
-    $('show-exp').textContent = new Date(d.body.exp * 1000).toISOString()
+    $('show-exp').textContent = plainTime(d.body.exp * 1000)
+    $('show-exp').dateTime = new Date(d.body.exp * 1000).toISOString()
     $('show-subject').textContent = d.body.subject
     // An agent has one key at a time (issue #70): signing this replaces the key remembered for it, said here first.
     const old = retired(workers, d.body)
@@ -546,11 +549,10 @@ for (const id of FIELDS.slice(0, 4)) {
 async function signDelegation () {
   const r = pending.delegation
   if (r === null || lapsed(r.delegations) || await changedElsewhere()) return
-  const d = r.delegations[0]
   $('error').textContent = ''
   // The application that asked for this worker's key, and for a secret, is given it from the same assertion, if the
   // person leaves it ticked.
-  const asked = request !== null && request.subject === d.body.subject
+  const asked = request !== null && asks(request, r.delegations)
   const secret = asked && request.sealTo !== undefined && $('give-secret').checked
   try {
     const s = await signed(r.covers, secret ? { prf: { eval: { first: secretInput(request.from) } } } : undefined)

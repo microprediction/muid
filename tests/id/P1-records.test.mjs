@@ -130,9 +130,9 @@ test('what the core would refuse is refused first, with a reason to show', () =>
     [{ scopes: ['a'.repeat(65)] }, 'scopes must be 1 to 16 lower-case names'],
     [{ subject: 'x' + SUBJECT }, "the worker's key must be an Ed25519 public key, 64 hex digits: 65 were given"],
     [{ scopes: Array.from({ length: 17 }, (_, i) => `s${i}`) }, 'scopes must be 1 to 16 lower-case names'],
-    [{ lifetime: 0 }, 'the lifetime must be 1 second to 7 days'],
-    [{ lifetime: MAX_LIFETIME + 1 }, 'the lifetime must be 1 second to 7 days'],
-    [{ lifetime: 1.5 }, 'the lifetime must be 1 second to 7 days'],
+    [{ lifetime: 0 }, 'the lifetime must be 1 second to 180 days'],
+    [{ lifetime: MAX_LIFETIME + 1 }, 'the lifetime must be 1 second to 180 days'],
+    [{ lifetime: 1.5 }, 'the lifetime must be 1 second to 180 days'],
     // Found by review: SPEC §8 never grants attest this way.
     [{ scopes: ['post', 'attest'] }, 'the attest scope is not granted to a worker'],
   ]
@@ -142,7 +142,7 @@ test('what the core would refuse is refused first, with a reason to show', () =>
   for (const ok of [{ lifetime: 1 }, { lifetime: MAX_LIFETIME }, { scopes: Array.from({ length: 16 }, (_, i) => `s${String(i).padStart(2, '0')}`) }]) {
     assert.doesNotThrow(() => delegation({ ...base, ...ok }), JSON.stringify(ok).slice(0, 40))
   }
-  assert.equal(MAX_LIFETIME, 604_800, 'decision 3: the id page gives machines at most 7 days')
+  assert.equal(MAX_LIFETIME, 15_552_000, 'decision 3 (2026-12-02): a named worker at most 180 days')
 })
 
 // Adding a root (R1): the change is built against the membership the witness's records give, by the core's own
@@ -398,6 +398,45 @@ test('renewals: each worker\'s delegation built again under the current membersh
   assert.throws(() => renewals([W(1), W(1, { subject: W(2).subject })], ctx), { message: 'an agent is listed with two keys' })
   assert.throws(() => renewals([W(1), W(3), W(1, { subject: W(2).subject, aud: 'https://other.example' })], ctx), { message: 'an agent is listed with two keys' })
   assert.equal(renewals([W(1), W(1, { aud: 'https://other.example' })], ctx).covers.length, 2, 'one key at two audiences')
+})
+
+test('a worker request: up to 180 days, never with a secret; answered only when what is signed is no more than it asked', () => {
+  const { readRequest, asks, SIGNIN_DAYS } = records
+  const R = { v: 1, worker: true, agent: 'field', subject: SUBJECT, aud: 'https://n1.example', scopes: ['store.entry.agent'], days: 180, return: 'https://runner.example/intake', state: 's1' }
+  const fragment = (r) => '#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+  const { v, ...asked } = R
+  assert.equal(SIGNIN_DAYS, 7)
+  assert.deepEqual(readRequest(fragment(R)), { ...asked, from: 'https://runner.example' })
+  assert.equal(readRequest(fragment({ ...R, days: 1 })).days, 1)
+  const refused = { message: 'that request is not one this page can read' }
+  // a key the page would seal to, which a worker request may not name
+  const sealTo = Buffer.from(p256.getPublicKey(p256.utils.randomSecretKey(), false)).toString('base64url')
+  assert.equal(readRequest(fragment({ ...R, worker: undefined, days: 7, seal_to: sealTo })).sealTo, sealTo, 'a sign-in request may name it')
+  for (const bad of [{ ...R, days: 181 }, { ...R, worker: false }, { ...R, worker: 'true' }, { ...R, worker: 1 }, { ...R, seal_to: 'x' }, { ...R, seal_to: sealTo }]) {
+    assert.throws(() => readRequest(fragment(bad)), refused, JSON.stringify(bad).slice(0, 120))
+  }
+  // A sign-in request (no `worker`) keeps its 7 days.
+  const { worker, ...signin } = R
+  assert.equal(readRequest(fragment({ ...signin, days: 7 })).days, 7)
+  assert.equal('worker' in readRequest(fragment({ ...signin, days: 7 })), false)
+  assert.throws(() => readRequest(fragment({ ...signin, days: 8 })), refused)
+  // asks: the request's key, agent, audiences in order, scopes among its own, lifetime within its days
+  const r = readRequest(fragment({ ...R, scopes: ['a', 'b'], days: 30 }))
+  const d = (over) => ({ body: { agent: 'field', subject: SUBJECT, aud: 'https://n1.example', scopes: ['a', 'b'], nbf: 100, exp: 100 + 30 * 86_400, ...over } })
+  assert.equal(asks(r, [d()]), true)
+  assert.equal(asks(r, [d({ scopes: ['a'] })]), true, 'fewer scopes than asked')
+  assert.equal(asks(r, [d({ exp: 100 + 86_400 })]), true, 'shorter than asked')
+  for (const [over, why] of [[{ scopes: ['a', 'c'] }, 'a scope not asked'], [{ exp: 101 + 30 * 86_400 }, 'longer than asked'], [{ agent: 'other' }, 'another agent'],
+    [{ aud: 'https://n2.example' }, 'another audience'], [{ subject: 'ab'.repeat(32) }, 'another key']]) assert.equal(asks(r, [d(over)]), false, why)
+  assert.equal(asks(r, []), false, 'nothing signed')
+  assert.equal(asks(r, [d(), d()]), false, 'more delegations than audiences')
+  const two = readRequest(fragment({ ...asked, v: 1, aud: undefined, auds: ['https://n1.example', 'https://n2.example'], scopes: ['a', 'b'], days: 30 }))
+  assert.equal(asks(two, [d(), d({ aud: 'https://n2.example' })]), true)
+  assert.equal(asks(two, [d({ aud: 'https://n2.example' }), d()]), false, 'audiences out of order')
+  // A sign-in request is answered for its key whatever else the person changed, as before.
+  const si = readRequest(fragment({ ...signin, days: 7 }))
+  assert.equal(asks(si, [d({ scopes: ['other'], agent: 'other', aud: 'https://x.example', exp: 100 + 7 * 86_400 })]), true)
+  assert.equal(asks(si, [d({ subject: 'ab'.repeat(32) })]), false)
 })
 
 test('a request from an application: read from the fragment whole or refused; its answer is its return address with the hand-off', () => {

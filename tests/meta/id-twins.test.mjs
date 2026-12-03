@@ -137,13 +137,13 @@ const TWINS = [
   ['worker-not-remembered', 'an authorised worker is not kept for renewal', [["    if (await keepWorkers((list) => given.reduce((l, w) => remember(l, w), list), seen, () => pending.delegation === r) !== 'saved') return\n", ""]], 'page.js'],
   ['stale-list-written', "a tab not yet told of another's change writes its own list over it", [["      return { value: { rev: revOf(now) + 1, workers: change(workersOf(now)) } }\n", "      return { value: { rev: revOf(now) + 1, workers: change(workers) } }\n"]], 'page.js'],
   ['unsaved-unsaid', 'a change that could not be saved is shown as made', [["  } catch {\n    outcome = 'unsaved'\n    await refresh()\n  }\n", "  } catch {\n    workers = change(workers)\n  }\n"]], 'page.js'],
-  ['stale-review-signed', 'a worker reviewed before another tab changed the workers is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  const d = r.delegations[0]\n", "  if (r === null || lapsed(r.delegations)) return\n  const d = r.delegations[0]\n"]], 'page.js'],
-  ['stale-renewal-signed', 'a renewal reviewed before another tab changed the workers is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  $('error').textContent = ''\n", "  if (r === null || lapsed(r.delegations)) return\n  $('error').textContent = ''\n"]], 'page.js'],
+  ['stale-review-signed', 'a worker reviewed before another tab changed the workers is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  $('error').textContent = ''\n  // The application that asked for this worker\'s key", "  if (r === null || lapsed(r.delegations)) return\n  $('error').textContent = ''\n  // The application that asked for this worker\'s key"]], 'page.js'],
+  ['stale-renewal-signed', 'a renewal reviewed before another tab changed the workers is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  $('error').textContent = ''\n  try {\n", "  if (r === null || lapsed(r.delegations)) return\n  $('error').textContent = ''\n  try {\n"]], 'page.js'],
   ['change-while-signing-kept', 'a worker signed while another tab changed the workers is handed over', [["    if (await keepWorkers((list) => given.reduce((l, w) => remember(l, w), list), seen, () => pending.delegation === r) !== 'saved') return\n", "    if (await keepWorkers((list) => given.reduce((l, w) => remember(l, w), list), undefined, () => pending.delegation === r) !== 'saved') return\n"]], 'page.js'],
   ['renew-change-while-signing-kept', 'a renewal signed while another tab changed the workers is handed over', [["    if (await changedElsewhere() || pending.renewal !== r || lapsed(r.delegations)) return\n", "    if (pending.renewal !== r || lapsed(r.delegations)) return\n"]], 'page.js'],
-  ['expired-signed', 'a worker whose review has expired is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  const d = r.delegations[0]\n", "  if (r === null || await changedElsewhere()) return\n  const d = r.delegations[0]\n"]], 'page.js'],
+  ['expired-signed', 'a worker whose review has expired is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  $('error').textContent = ''\n  // The application that asked for this worker\'s key", "  if (r === null || await changedElsewhere()) return\n  $('error').textContent = ''\n  // The application that asked for this worker\'s key"]], 'page.js'],
   ['expired-handed-over', 'a worker whose review expired while the passkey was asked is handed over', [["    if (pending.delegation !== r || lapsed(r.delegations)) return // withdrawn while the passkey was asked\n", "    if (pending.delegation !== r) return // withdrawn while the passkey was asked\n"]], 'page.js'],
-  ['renew-expired-signed', 'a renewal whose review has expired is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  $('error').textContent = ''\n", "  if (r === null || await changedElsewhere()) return\n  $('error').textContent = ''\n"]], 'page.js'],
+  ['renew-expired-signed', 'a renewal whose review has expired is signed', [["  if (r === null || lapsed(r.delegations) || await changedElsewhere()) return\n  $('error').textContent = ''\n  try {\n", "  if (r === null || await changedElsewhere()) return\n  $('error').textContent = ''\n  try {\n"]], 'page.js'],
   ['renew-expired-handed-over', 'a renewal that expired while the passkey was asked is handed over', [["    if (await changedElsewhere() || pending.renewal !== r || lapsed(r.delegations)) return\n", "    if (await changedElsewhere() || pending.renewal !== r) return\n"]], 'page.js'],
   ['expiry-of-the-longest', 'a renewal is signed while any one of its delegations is unexpired', [['  if (delegations.every((d) => Math.floor(Date.now() / 1000) < d.body.exp)) return false\n', '  if (delegations.some((d) => Math.floor(Date.now() / 1000) < d.body.exp)) return false\n']], 'page.js'],
   ['unsaved-handed-over', 'a worker whose remembering could not be saved is handed over', [["    if (await keepWorkers((list) => given.reduce((l, w) => remember(l, w), list), seen, () => pending.delegation === r) !== 'saved') return\n", "    if (await keepWorkers((list) => given.reduce((l, w) => remember(l, w), list), seen, () => pending.delegation === r) === 'changed') return\n"]], 'page.js'],
@@ -201,6 +201,17 @@ const TWINS = [
   ['paste-untrimmed', 'a pasted key keeps its spaces and line breaks', [["pasted.replace(/\\s+/g, '')", 'pasted']], 'page.js'],
   ['paste-key-ends-only', 'a pasted key loses only the space around it', [["pasted.replace(/\\s+/g, '')", 'pasted.trim()']], 'page.js'],
   ['paste-others-untrimmed', 'other pasted fields keep the space around them', [[": pasted.trim(), el.selectionStart", ": pasted, el.selectionStart"]], 'page.js'],
+  // Worker requests (muid#277, 180 days by Peter's decision): their cap, the sign-in's, the secret, and `asks`.
+  ['worker-days-unbounded', 'a worker request may ask for more than 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS)", "r.days > (worker ? 10_000 : SIGNIN_DAYS)"]], 'records.js'],
+  ['signin-days-180', 'a sign-in request may ask for 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS)", "r.days > MAX_LIFETIME / 86_400"]], 'records.js'],
+  ['worker-any-value', 'any value of `worker` is taken as one', [["if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused", "if (worker && Object.hasOwn(r, 'seal_to')) throw refused"]], 'records.js'],
+  ['worker-with-secret', 'a worker request may ask for a secret', [["if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused", "if (worker && r.worker !== true) throw refused"]], 'records.js'],
+  ['asks-any-scope', 'a worker request is answered whatever scopes were signed', [[" && b.scopes.every((s) => request.scopes.includes(s))", '']], 'records.js'],
+  ['asks-any-lifetime', 'a worker request is answered however long the delegation', [["b.exp - b.nbf <= request.days * 86_400", 'true']], 'records.js'],
+  ['asks-any-agent', 'a worker request is answered for another agent', [["(b.agent === request.agent && ", '(']], 'records.js'],
+  ['asks-any-audience', 'a worker request is answered at another audience', [[" && b.aud === auds[i]", '']], 'records.js'],
+  ['asks-key-only', 'a worker request is answered for its key alone, as a sign-in', [["(request.worker !== true || (", '(true || (']], 'records.js'],
+  ['expiry-iso', 'the review shows the expiry as an ISO string', [["    $('show-exp').textContent = plainTime(d.body.exp * 1000)\n", "    $('show-exp').textContent = new Date(d.body.exp * 1000).toISOString()\n"]], 'page.js'],
   ['late-refusal-shown', "a refusal of a worker's review already withdrawn is shown", [["    $('review-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) failField(e) }", "    $('review-panel').hidden = false\n  } catch (e) { failField(e) }"]], 'page.js'],
   ['renew-late-refusal-shown', "a refusal of a renewal already withdrawn is shown", [["    $('renew-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('renew-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
   ['add-late-refusal-shown', "a refusal of a new passkey's review already withdrawn is shown", [["    $('add-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('add-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
@@ -263,7 +274,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 195, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 205, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -272,7 +283,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
       assert.ok(r.pass >= 14, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 195, 'twin count')
+    assert.equal(jobs.length, 205, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

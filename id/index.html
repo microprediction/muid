@@ -174,7 +174,7 @@
     <p class="field-error" id="aud-error" role="alert" hidden></p>
     <label>Scopes <input id="scopes" autocomplete="off" placeholder="post read" aria-describedby="scopes-error"></label>
     <p class="field-error" id="scopes-error" role="alert" hidden></p>
-    <label>Lifetime in days <input id="days" type="number" value="7" min="1" max="7" aria-describedby="days-error"></label>
+    <label>Lifetime in days <input id="days" type="number" value="7" min="1" max="180" aria-describedby="days-error"></label>
     <p class="field-error" id="days-error" role="alert" hidden></p>
     <button id="review" type="button">Review</button>
     <div id="review-panel" hidden>
@@ -183,7 +183,7 @@
         <dt>Agent</dt><dd id="show-agent"></dd>
         <dt>Audience</dt><dd id="show-aud"></dd>
         <dt>Scopes</dt><dd id="show-scopes"></dd>
-        <dt>Expires</dt><dd id="show-exp"></dd>
+        <dt>Expires</dt><dd><time id="show-exp"></time></dd>
         <dt>Worker key</dt><dd id="show-subject"></dd>
       </dl>
       <p id="show-retires"></p>
