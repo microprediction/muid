@@ -254,7 +254,7 @@ function signinView (joining) {
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
   const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
-  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en', { type: 'conjunction' }).format(words)}, for ${days}.`
+  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
   $('signin-what').textContent = root === null || joining ? 'You use your passkey for this page, or make one.' : ''
   $('signin-button').textContent = 'Allow with your passkey'
   $('signin-agent').textContent = request.agent

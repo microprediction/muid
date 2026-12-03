@@ -4487,7 +4487,11 @@ test('a worker request (muid#277): 180 days by one button, answered at its retur
     await t.page.goto(link(request))
     await t.page.waitForSelector('#signin:not([hidden])')
     assert.equal(await t.page.textContent('#signin-title'), 'field (via runner.example) wants to agent, for 180 days.')
-    assert.match(await t.page.textContent('#signin-exp'), /^180 days from when you sign: until about \d{1,2} [A-Z][a-z]+ \d{4} at /)
+    // until about 180 days from now, by the page's own clock and in its zone (this minute's or, read across a minute's
+    // turn, the one before)
+    const exp = await t.page.textContent('#signin-exp')
+    const about = await t.page.evaluate(() => [0, 60_000].map((d) => new Date(Date.now() + 180 * 86_400_000 - d).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })))
+    assert.ok(about.some((a) => exp === `180 days from when you sign: until about ${a}`), `${exp} (expected one of ${about.join(', ')})`)
     await t.page.click('#signin-button')
     await t.page.waitForURL((u) => u.origin === 'https://runner.example')
     const back = JSON.parse(Buffer.from(t.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
@@ -4524,7 +4528,7 @@ test('plain by default: a request shows one action in words and no hex; home lis
   const t = await open({ closed: true })
   try {
     const rpId = 'localhost'
-    const request = { v: 1, agent: 'chatgpt', subject: SUBJECT, aud: 'https://node.example', scopes: ['paperstream.read', 'paperstream.suggest-edits'], days: 7, return: 'https://app.example/connect/', state: 'S-1' }
+    const request = { v: 1, agent: 'chatgpt', subject: SUBJECT, aud: 'https://node.example', scopes: ['paperstream.read', 'paperstream.suggest_-edits'], days: 7, return: 'https://app.example/connect/', state: 'S-1' } // a run of separators reads as one space
     await t.context.route('https://app.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
     // What a person sees: the visible text, the visible controls, and which disclosures are open.
     const seen = (page) => page.evaluate(() => ({
