@@ -247,7 +247,7 @@ const host = (origin) => new URL(origin).host
 // A time as a person reads it, in their own zone: "3 June 2027 at 14:05 BST".
 const plainTime = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
 function signinView (joining) {
-  const on = request !== null && !full
+  const on = request !== null && !full && !joining // a joining passkey is shown its join, the request waiting till then
   $('signin').hidden = !on
   $('heading').hidden = on
   if (!on) return
@@ -256,7 +256,7 @@ function signinView (joining) {
   const days = request.days === 1 ? '1 day' : `${request.days} days`
   const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
   $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
-  $('signin-what').textContent = root === null || joining ? 'You use your passkey for this page, or make one.' : ''
+  $('signin-what').textContent = root === null ? 'You use your passkey for this page, or make one.' : ''
   $('signin-button').textContent = 'Allow with your passkey'
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
@@ -654,6 +654,9 @@ $('signin-create').addEventListener('click', async () => {
   await create(false)
   await proceed(null)
 })
+// Already an identity on another device: this one joins it, and is shown its join until it has joined (signinView).
+// Pressed only where it is shown: a click on a hidden control stops at the document (below).
+$('signin-join').addEventListener('click', () => create(true))
 $('signin-more').addEventListener('click', () => { full = true; show() })
 
 // What a box shows, copied for the user to give to the worker: the same text, and nothing else.
