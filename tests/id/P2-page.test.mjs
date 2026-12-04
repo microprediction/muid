@@ -4575,7 +4575,7 @@ test('plain by default: a request shows one action in words and no hex; home lis
     s = await seen(t.page)
     assert.doesNotMatch(s.text, HEX)
     assert.equal(s.open, 0)
-    assert.deepEqual(s.actions, ['', 'summary: Add another device', 'summary: Set up recovery', 'summary: Advanced'], 'Remove, and three closed links')
+    assert.deepEqual(s.actions, ['identity-copy', '', 'summary: Add another device', 'summary: Set up recovery', 'summary: Advanced'], 'Copy, Remove, and three closed links')
     assert.equal(await t.page.textContent('#apps-list'), 'chatgpt (via node.example) Remove')
     assert.equal(await t.page.isHidden('#apps-none'), true)
     assert.equal(await t.page.isHidden('#identity-id'), true, 'the identity id is under Advanced')
@@ -4609,6 +4609,35 @@ test('plain by default: a request shows one action in words and no hex; home lis
     assert.deepEqual(await held(t.page, 'workers').then((w) => w.workers), [])
     assert.equal((await claimed()).reason, 'revoked')
     assert.deepEqual(t.problems.filter((p) => !/status of 422/.test(p)), [])
+  } finally { await t.close() }
+})
+
+test('the identity: shown short on the home, with a Copy of the whole id; in full under Advanced only; nothing before there is one', { timeout: 180_000 }, async () => {
+  const t = await open()
+  try {
+    await t.page.waitForSelector('#create:not([hidden])')
+    assert.deepEqual([await t.page.isHidden('#identity'), await t.page.textContent('#identity-short')], [true, ''], 'none yet')
+    const r = await createIdentity(t.page)
+    const short = `${r.identity.slice(0, 8)}…${r.identity.slice(-4)}`
+    assert.equal(await t.page.textContent('#identity-short'), short)
+    assert.equal(await t.page.innerText('#identity'), `${short} Copy · signed in on this device`)
+    // The whole id is in what can be seen only once Advanced is opened, and there once.
+    await t.page.evaluate(() => { document.getElementById('advanced').open = false })
+    assert.equal((await t.page.innerText('body')).includes(r.identity), false)
+    await t.page.click('#advanced > summary')
+    const text = await t.page.innerText('body')
+    assert.deepEqual([text.split(r.identity).length, (await t.page.innerText('#advanced')).includes(r.identity)], [2, true])
+    // Copy puts the whole id on the clipboard.
+    await t.context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await t.page.click('#identity-copy')
+    await statusIs(t.page, 'Copied.')
+    assert.equal(await t.page.evaluate(() => navigator.clipboard.readText()), r.identity)
+    // Remembered on this browser, it is shown the same after a reload.
+    await t.collect()
+    await t.page.reload()
+    await t.page.waitForSelector('#identity:not([hidden])')
+    assert.equal(await t.page.textContent('#identity-short'), short)
+    assert.deepEqual(t.problems, [])
   } finally { await t.close() }
 })
 
