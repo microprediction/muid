@@ -24,7 +24,7 @@
     <p id="signin-what"></p>
     <p id="secret-ask" hidden><label><input id="give-secret" type="checkbox" checked> Also give <span id="secret-host"></span> a key, made by your passkey, to lock your data there.</label></p>
     <button id="signin-button" class="big" type="button"></button>
-    <p id="signin-new" hidden>No passkey here yet. <button id="signin-create" type="button">Create one</button></p>
+    <p id="signin-new" hidden>No passkey here yet. New here? <button id="signin-create" type="button">Create one</button> Already have an identity on another device? <button id="signin-join" type="button">Add this device to it</button></p>
     <details>
       <summary>Exactly what your passkey signs</summary>
       <dl>
@@ -38,20 +38,24 @@
     </details>
   </section>
   <section id="create" hidden>
+    <h2>New here, or already have an identity on another device?</h2>
+    <p id="request-waiting" hidden>An app asked to act for you. Create your identity, or add this device to yours, first.</p>
+    <h3>New here</h3>
     <p>Create your identity with a passkey on this device.</p>
     <label>Name for the passkey <input id="name" autocomplete="off" placeholder="muid identity"></label>
     <button id="create-button" class="big" type="button">Create your identity</button>
-    <p id="request-waiting" hidden>An app asked to act for you. Create your identity first.</p>
+    <h3>Already have one on another device</h3>
+    <p>Add this device to it, so that both are one identity: this device makes a passkey, then your other device adds it.</p>
+    <button id="join-button" class="big" type="button">Add this device to it</button>
     <details>
-      <summary>Already have an identity?</summary>
-      <p>If its passkey is on this device, open it by its id, shown on any device where it is open.</p>
+      <summary>Its passkey is on this device already?</summary>
+      <p>Open it by its id, shown on any device where it is open.</p>
       <label>The identity <input id="open-identity" autocomplete="off" spellcheck="false"></label>
       <button id="open-button" type="button">Open it with your passkey</button>
-      <p>Or add this device to it: <button id="join-button" type="button">Create a passkey to join</button></p>
     </details>
   </section>
   <section id="joining" hidden>
-    <p>Give this passkey's root record to a device of the identity, and add it there:</p>
+    <p>On your other device, open this page, choose Add another device, and give it this:</p>
     <textarea id="join-root" readonly></textarea>
     <p>That device will show this fingerprint. Sign there only if it is the same: <code id="join-fingerprint"></code></p>
     <h2>Co-sign the change</h2>
