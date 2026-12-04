@@ -232,6 +232,7 @@ function show () {
   signinView(joining)
   if (root !== null) {
     $('identity-id').textContent = root.identity
+    $('identity-short').textContent = `${root.identity.slice(0, 8)}…${root.identity.slice(-4)}`
     $('root-text').value = root.text
     $('join-root').value = root.text
     $('join-fingerprint').textContent = fingerprint(root.id)
@@ -664,6 +665,7 @@ async function copy (box) {
   } catch (e) { fail(e) }
 }
 $('handoff-copy').addEventListener('click', () => copy($('handoff')))
+$('identity-copy').addEventListener('click', () => copy({ value: root.identity })) // the whole id, shown short
 
 // Decision 3: the ticked workers' delegations, built again from now under the current membership, shown (I4), and
 // signed by one assertion over them all (W0).
