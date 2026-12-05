@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+    # A change to the design notes or the review folder alone runs neither (no test reads them).
+    paths-ignore: ['research/**', 'review/**']
 
 # Read-only token. CodeQL's results are not uploaded (that would need a write permission); the job fails on any.
 permissions:
