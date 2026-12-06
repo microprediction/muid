@@ -6,8 +6,9 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 const SRC = new URL('../../src/', import.meta.url).pathname
-// Raised from 2100 for R11 (recovery parties), decided for version 1.
-const LINE_BUDGET = 2220
+// Raised from 2100 for R11 (recovery parties), decided for version 1; from 2220 for a log's own entry form in
+// receipts (C2), approved 2026-12-05.
+const LINE_BUDGET = 2245
 
 function files (dir) {
   return readdirSync(dir).flatMap((name) => {

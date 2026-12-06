@@ -769,12 +769,18 @@ Inside a record nothing is passed over (F2).
   signed by the receiving service's Ed25519 key (`sig = { signature, service }`, `service` that key in hex), it states
   that the service at origin `service` accepted the claim with record id `claim`, made under `delegation` for
   `identity`, at the service's time `at`. The service appends the receipt's envelope text to a transparency log; the
-  log's entry is its UTF-8 bytes. `verifyReceipt({ receipt, checkpoint, proof, index, claim? }, ctx)` checks, in
+  log's entry is its UTF-8 bytes. A log may instead have a form of its own, pinned by the caller as `ctx.entry =
+  { prefix }` (1–64 printable ASCII characters): its entry is the prefix's bytes, then the SHA-256 of the receipt's
+  UTF-8 bytes, then bytes of the log's own, which this check does not read; the holder presents the entry as `entry`
+  (a `Uint8Array`). One log, one form: where a form is pinned an entry is required, and where none is, an entry is
+  refused. `verifyReceipt({ receipt, checkpoint, proof, index, claim?, entry? }, ctx)` checks, in
   order: V4's reasons; `receipt-shape` (keys other than the five, an id not 64 lowercase hex, `service` not a
   canonical origin (O1), `at` not a non-negative integer, or `sig` not as above); `service` (no window the
   caller pins for that origin and key holds `at`; refused before the signature is tried, keys being named, never
   found by trying, as A4's); K5's signature reasons; `checkpoint` (the checkpoint does not verify under the
-  caller's log configuration, with at least one cosigner); `inclusion` (the entry is not at `index` in the
+  caller's log configuration, with at least one cosigner); `entry` (where a form is pinned, the entry is absent, not
+  bytes, or does not begin with the prefix and then the receipt's hash; where none is, an entry is given);
+  `inclusion` (the entry is not at `index` in the
   checkpoint's tree); `receipt-time` (`at` is later than the quorum's time, or than `now`, plus `skew`: a receipt
   cannot be accepted after it was logged, nor in the future); `service` (the quorum's time is at or
   after the end, plus `skew`, of every pinned window for that key that holds `at` — it cannot fall before such a
