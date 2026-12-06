@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+    # A change to the design notes or the review folder alone runs neither (no test reads them).
+    paths-ignore: ['research/**', 'review/**']
   schedule:
     - cron: '17 6 * * *' # nightly: the slow twins and every mutation config
   workflow_dispatch:
