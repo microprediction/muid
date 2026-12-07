@@ -16,6 +16,7 @@ const SUITE = readdirSync(SUITE_DIR).filter((f) => f.endsWith('.test.mjs')).map(
 
 // A twin lives outside the repository, so its imports are made absolute.
 const IMPORTS = [
+  ["from '@noble/hashes/sha2.js'", `from '${import.meta.resolve('@noble/hashes/sha2.js')}'`],
   ["from './bytes.js'", "from '" + new URL('../../src/bytes.js', import.meta.url).href + "'"],
   ...['envelope', 'ed25519', 'origin', 'note', 'merkle', 'attestation'].map((m) => ["from './" + m + ".js'", "from '" + new URL('../../src/' + m + '.js', import.meta.url).href + "'"]),
 ]
@@ -28,7 +29,11 @@ const TWINS = [
   ['window-unchecked', 'a service key outside its window is accepted', [[' && s.nbf <= b.at && b.at < s.exp && s.exp > exp)', ' && s.exp > exp)']]],
   ['retired-key-backdates', 'a retired key mints receipts by backdating into its old window', [["  if (existedBy >= exp + c.skew) return refuse('service')\n", '']]],
   ['signature-unchecked', 'the service signature is not checked', [['  if (!k.ok) return k\n', '']]],
-  ['entry-is-payload', 'the logged entry is taken to be the payload, not the envelope as logged', [['[receipt]))', '[r.payload]))']]],
+  ['entry-is-payload', 'the logged entry is taken to be the payload, not the envelope as logged', [['UTF8, [receipt])', 'UTF8, [r.payload])']]],
+  ['entry-prefix-unchecked', "a log's entry need not begin with the pinned prefix", [['  for (let i = 0; i < n; i++) if (leaf[i] !== prefix[i]) return false\n', '']]],
+  ['entry-hash-unchecked', "a log's entry need not carry the receipt's hash", [['  for (let i = 0; i < hash.length; i++) if (leaf[n + i] !== hash[i]) return false\n', '']]],
+  ['entry-hash-of-payload', "the entry's hash is taken of the payload, not the receipt as logged", [['sha256(text)', 'sha256(apply(encodeText, UTF8, [r.payload]))']]],
+  ['entry-without-form', 'an entry is accepted, and ignored, where the caller pins no form', [["    if (entry !== undefined) return refuse('entry')\n", '']]],
   ['inclusion-skipped', 'a receipt need not be in the log', [["root: fromHex(cp.root) })) return refuse('inclusion')", "root: fromHex(cp.root) })) {}"]]],
   ['checkpoint-ignored', "the checkpoint's verdict is ignored", [["  if (!cp.ok) return refuse('checkpoint')\n", '']]],
   ['latest-time', 'existedBy is the latest cosignature, which one cosigner alone controls', [['cp.times[c.quorum - 1]', 'cp.times[cp.times.length - 1]']]],
@@ -80,7 +85,7 @@ test('receipt broken twins', { timeout: 600_000 }, async (t) => {
     })
 
     const jobs = TWINS.map(([name, why, edits]) => [name, why, generate(name, edits)])
-    assert.equal(jobs.length, 15, 'twin count')
+    assert.equal(jobs.length, 19, 'twin count')
     const results = []
     const queue = [...jobs]
     const workers = Math.max(1, Math.floor(availableParallelism() / 4))

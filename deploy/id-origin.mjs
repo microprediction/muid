@@ -9,6 +9,12 @@
 //                        host for good: choose it before anyone makes an identity they mean to keep.
 //   MUID_DATA            a directory this process alone uses (required): the witness's key (witness.key, made on
 //                        the first run, readable by its owner only) and its holdings (holdings.sqlite).
+//                        A backup takes a consistent copy of the holdings without stopping the witness: it connects
+//                        to backup/copy.sock and reads one line, "ok <bytes>" once backup/holdings.sqlite is a whole,
+//                        synced copy, or "error <message>", after which the copy there is whole (the last one or
+//                        this one) or absent. backup/ is a directory (not a link) readable by this process's user
+//                        alone (and root), and so are the socket and the copy, which hold what the holdings do:
+//                        protect it as they are protected.
 //   MUID_RP_ID           the passkeys' rp ID; the origin's host unless given (a parent domain of it).
 //   MUID_PORT, MUID_HOST where to listen; 8080 at 127.0.0.1 unless given.
 //   MUID_LOG_URL         a transparency log to append to (log/cmd/muid-log). Without one the log is kept in
@@ -22,8 +28,9 @@
 // /node_modules/@noble/ (what the page imports), and /witness/ (the service). The witness's answers are public and
 // may be read from any origin, as a worker in another origin's page reads them. Nothing else is served.
 import { createServer } from 'node:http'
+import { createServer as socketServer } from 'node:net'
 import { readFile, mkdir, writeFile, chmod } from 'node:fs/promises'
-import { realpathSync } from 'node:fs'
+import { realpathSync, rmSync, lstatSync } from 'node:fs'
 import { join, normalize, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
@@ -35,6 +42,9 @@ import { sqliteHoldings } from '../witness/holdings.js'
 import { tesseraLog } from '../witness/log.js'
 
 const hex = (b) => Buffer.from(b).toString('hex')
+// A copy blocks the witness while it is written: about 0.3 s for 100 MB on a laptop's SSD. Past this, each copy is
+// logged with a warning, so growth is seen before it becomes a stall in sign-in.
+const COPY_WARN = 256 * 1024 * 1024
 const HERE = (path) => fileURLToPath(new URL(path, import.meta.url))
 // The two packages the page imports are found as Node finds them from this file: beside it in a checkout, in the
 // parent's node_modules where this package is installed as a dependency.
@@ -145,7 +155,15 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
       : path.startsWith('/witness/') ? toWitness(req, res, path) : toFile(req, res, path)
     done.catch(() => { if (!res.headersSent) res.writeHead(500, SECURITY); res.end() })
   })
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(config.port, config.host, resolve) })
+  let copies
+  try {
+    copies = await copySocket(join(config.data, 'backup'), holdings, log)
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(config.port, config.host, resolve) })
+  } catch (e) {
+    copies?.close()
+    holdings.close()
+    throw e
+  }
   // The witness's own pass: settlements once windows pass, notices, maturities. A pass that fails is tried again.
   const tick = () => service.tick().catch((e) => { log(`a pass failed and will be tried again: ${e.message}`) })
   const timer = setInterval(tick, config.tick * 1000)
@@ -158,8 +176,40 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
     url,
     witnessKeys,
     tick: () => service.tick(),
-    close: () => new Promise((resolve) => { clearInterval(timer); server.close(() => { holdings.close?.(); resolve() }); server.closeAllConnections?.() })
+    close: () => new Promise((resolve) => { clearInterval(timer); copies.close(); server.close(() => { holdings.close?.(); resolve() }); server.closeAllConnections?.() })
   }
+}
+
+// The backup route: a socket in a directory only this user can enter, each connection answered with one copy of the
+// holdings to a fixed path, one at a time. A socket left by a process that ended is removed before listening.
+async function copySocket (dir, holdings, log) {
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  // mkdir takes a link to a directory as one, and chmod follows it: the copy would be written where the link points.
+  if (!lstatSync(dir).isDirectory()) throw new Error(`${dir} is not a directory of its own`)
+  await chmod(dir, 0o700)
+  const path = join(dir, 'copy.sock')
+  let stale
+  try { stale = lstatSync(path) } catch {}
+  if (stale !== undefined) {
+    if (!stale.isSocket()) throw new Error(`${path} is in the way of the backup socket`)
+    rmSync(path)
+  }
+  const target = join(dir, 'holdings.sqlite')
+  const server = socketServer((socket) => {
+    let line
+    try {
+      const bytes = holdings.copy(target)
+      if (bytes > COPY_WARN) log(`warning: the holdings copy is ${bytes} bytes; each copy holds the witness for longer`)
+      line = `ok ${bytes}\n`
+    } catch (e) {
+      line = `error ${String(e.message).replace(/\s+/g, ' ')}\n`
+    }
+    socket.on('error', () => {})
+    socket.end(line)
+  })
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(path, resolve) })
+  await chmod(path, 0o600)
+  return { close: () => { server.close(); rmSync(path, { force: true }) } }
 }
 
 // Run as a program (by whatever path: a module's own URL is its real path, a command line's may go through links).

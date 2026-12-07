@@ -6,7 +6,8 @@ import { checkEd25519 } from './ed25519.js'
 import { isCanonicalOrigin } from './origin.js'
 import { verifyCheckpoint } from './note.js'
 import { verifyInclusion, leafHash } from './merkle.js'
-import { fromHex, refuse, accept } from './bytes.js'
+import { fromHex, refuse, accept, snapshot } from './bytes.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { isHex, isTime, onlyKeys } from './attestation.js'
 
 const { apply } = Reflect
@@ -21,10 +22,12 @@ const BODY_KEYS = freeze(['at', 'claim', 'delegation', 'identity', 'service'])
 const SIG_KEYS = freeze(['service', 'signature'])
 const HEX64 = /^[0-9a-f]{64}$/
 const HEX128 = /^[0-9a-f]{128}$/
+// A log's own entry form (C2): the caller's pinned prefix, the receipt's SHA-256, then bytes of the log's own.
+const PREFIX = /^[\x21-\x7e]{1,64}$/
 
 function readContext (ctx) {
   if (typeof ctx !== 'object' || ctx === null) throw new TypeError('context must be an object')
-  const { services, log, now, skew } = ctx
+  const { services, log, now, skew, entry } = ctx
   if (!isArray(services)) throw new TypeError('context must hold the pinned services')
   // Stryker disable next-line ArrayDeclaration: equivalent; every element is assigned below
   const pinned = []
@@ -41,15 +44,21 @@ function readContext (ctx) {
   // Stryker disable next-line StringLiteral: equivalent; any note serves, since only the configuration is checked
   verifyCheckpoint('', checkpoint) // throws for a malformed configuration
   if (quorum < 1) throw new TypeError('a receipt needs at least one cosigner: its time must come from outside the service')
-  return { pinned, checkpoint, quorum, now, skew }
+  let prefix
+  if (entry !== undefined) {
+    const p = entry?.prefix // read once; null and primitives have none, and fail below
+    if (typeof p !== 'string' || !PREFIX.test(p)) throw new TypeError('context entry must hold a prefix of 1 to 64 printable ASCII characters')
+    prefix = apply(encodeText, UTF8, [p])
+  }
+  return { pinned, checkpoint, quorum, now, skew, prefix }
 }
 
-// { receipt, checkpoint, proof, index, claim? }: the receipt's envelope text, a checkpoint of the log holding it, the
-// inclusion proof of its entry at index, and optionally the claim it names.
+// { receipt, checkpoint, proof, index, claim?, entry? }: the receipt's text, a checkpoint of the log holding it, the
+// inclusion proof of its entry at index, the claim it names, and the entry, required where ctx.entry pins a form.
 export function verifyReceipt (given, ctx) {
   if (typeof given !== 'object' || given === null) throw new TypeError('given must be an object')
   const c = readContext(ctx)
-  const { receipt, checkpoint, proof, index, claim } = given
+  const { receipt, checkpoint, proof, index, claim, entry } = given
   let r
   try {
     r = open(receipt, 'receipt')
@@ -77,8 +86,15 @@ export function verifyReceipt (given, ctx) {
   if (!k.ok) return k
   const cp = verifyCheckpoint(checkpoint, c.checkpoint)
   if (!cp.ok) return refuse('checkpoint')
-  const entry = leafHash(apply(encodeText, UTF8, [receipt]))
-  if (!verifyInclusion({ leafHash: entry, index, size: cp.size, proof, root: fromHex(cp.root) })) return refuse('inclusion')
+  const text = apply(encodeText, UTF8, [receipt])
+  let leaf = text
+  if (c.prefix === undefined) {
+    if (entry !== undefined) return refuse('entry')
+  } else {
+    leaf = snapshot(entry)
+    if (leaf === undefined || !formed(leaf, c.prefix, sha256(text))) return refuse('entry')
+  }
+  if (!verifyInclusion({ leafHash: leafHash(leaf), index, size: cp.size, proof, root: fromHex(cp.root) })) return refuse('inclusion')
   const existedBy = cp.times[c.quorum - 1] // the quorum-th earliest: unless the quorum lies, logged by then
   if (b.at > existedBy + c.skew || b.at > c.now + c.skew) return refuse('receipt-time')
   // That window also holds, within skew, the time the receipt was logged by: a retired key cannot backdate.
@@ -93,4 +109,12 @@ export function verifyReceipt (given, ctx) {
     if (named.id !== b.claim || named.body.delegation !== b.delegation) return refuse('claim')
   }
   return accept({ service: b.service, identity: b.identity, delegation: b.delegation, claim: b.claim, at: b.at, existedBy })
+}
+
+// The prefix, then the receipt's hash; a short entry has no byte where one is compared, and undefined equals none.
+function formed (leaf, prefix, hash) {
+  const n = prefix.length
+  for (let i = 0; i < n; i++) if (leaf[i] !== prefix[i]) return false
+  for (let i = 0; i < hash.length; i++) if (leaf[n + i] !== hash[i]) return false
+  return true
 }

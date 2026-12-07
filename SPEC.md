@@ -635,7 +635,17 @@ another format is refused. Up to a set number of entries are also held in memory
 holding's R8 state is still computed once. Limits: the file is on the witness's own disk, not a network share; the
 guarantee after power loss is SQLite's for `synchronous = FULL` on the host's `fsync`; and a file restored from an
 older copy makes the witness forget records it signed since (their texts are in the log, and it does not read them
-back), so a restore is an operator's decision, not something the service recovers from by itself.
+back), so a restore is an operator's decision, not something the service recovers from by itself. A backup takes
+its copy from the running witness instead of stopping it (`deploy/id-origin.mjs`): it connects to a socket in the
+data directory's `backup/` (a directory, not a link, which only the witness's own user and root can enter), and the
+witness writes a copy to a fixed path there and answers one line, `ok <bytes>` or `error <message>`; after either,
+the copy there is whole or absent. The copy is the file as it stood between two of its statements (node:sqlite runs
+one statement at a time on the witness's one connection, and each entry is written by one): a state the file itself
+passes through, the one a crash at that moment would leave. A signed record staged in an outbox is appended when the
+restored file is next updated, as after a crash. It is written beside its path, synced and renamed over the last
+copy, so there is at most one copy, and possibly the remains of one cut short (`.part`), removed by the next. It
+holds everything the holdings do and is protected as they are; restoring it carries the limit above. A copy holds
+the witness while it is written, about 0.3 s for 100 MB on a laptop SSD, and one over 256 MB is logged with a warning.
 
 Tested against `model/settled.mjs`'s `witness` on random histories of owner and thief moves and passing time: each
 record goes through admission, the model is given what was admitted, and the anchors and settlements signed are the
@@ -769,12 +779,18 @@ Inside a record nothing is passed over (F2).
   signed by the receiving service's Ed25519 key (`sig = { signature, service }`, `service` that key in hex), it states
   that the service at origin `service` accepted the claim with record id `claim`, made under `delegation` for
   `identity`, at the service's time `at`. The service appends the receipt's envelope text to a transparency log; the
-  log's entry is its UTF-8 bytes. `verifyReceipt({ receipt, checkpoint, proof, index, claim? }, ctx)` checks, in
+  log's entry is its UTF-8 bytes. A log may instead have a form of its own, pinned by the caller as `ctx.entry =
+  { prefix }` (1–64 printable ASCII characters): its entry is the prefix's bytes, then the SHA-256 of the receipt's
+  UTF-8 bytes, then bytes of the log's own, which this check does not read; the holder presents the entry as `entry`
+  (a `Uint8Array`). One log, one form: where a form is pinned an entry is required, and where none is, an entry is
+  refused. `verifyReceipt({ receipt, checkpoint, proof, index, claim?, entry? }, ctx)` checks, in
   order: V4's reasons; `receipt-shape` (keys other than the five, an id not 64 lowercase hex, `service` not a
   canonical origin (O1), `at` not a non-negative integer, or `sig` not as above); `service` (no window the
   caller pins for that origin and key holds `at`; refused before the signature is tried, keys being named, never
   found by trying, as A4's); K5's signature reasons; `checkpoint` (the checkpoint does not verify under the
-  caller's log configuration, with at least one cosigner); `inclusion` (the entry is not at `index` in the
+  caller's log configuration, with at least one cosigner); `entry` (where a form is pinned, the entry is absent, not
+  bytes, or does not begin with the prefix and then the receipt's hash; where none is, an entry is given);
+  `inclusion` (the entry is not at `index` in the
   checkpoint's tree); `receipt-time` (`at` is later than the quorum's time, or than `now`, plus `skew`: a receipt
   cannot be accepted after it was logged, nor in the future); `service` (the quorum's time is at or
   after the end, plus `skew`, of every pinned window for that key that holds `at` — it cannot fall before such a
