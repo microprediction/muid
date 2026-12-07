@@ -988,8 +988,16 @@ test('new here, or one on another device: the page asks before any passkey is ma
     await b.page.waitForSelector('#signin:not([hidden])')
     assert.equal(await b.page.isHidden('#joining'), true, 'joined, the app\'s request is shown again')
     assert.equal(await b.page.isHidden('#signin-new'), true, 'a passkey here now: no offer to make one, or to join')
+    // Not final yet: no Allow, which would be refused, but what is happening and the way back to the app.
+    await b.page.waitForSelector('#signin-unsettled:not([hidden])')
+    assert.equal(await b.page.textContent('#signin-unsettled'), 'This device is being added to your identity. Once that is final, go back to app.example and sign in again.')
+    assert.deepEqual([await b.page.isHidden('#signin-button'), await b.page.getAttribute('#signin-later', 'href')], [true, 'https://app.example'])
     t.advance(61)
     assert.equal((await t.svc.tick()).length, 1)
+    // Final: the request, read minutes ago in this tab, is answered on a press.
+    await b.page.reload()
+    await b.page.waitForSelector('#signin-button:not([hidden])')
+    assert.equal(await b.page.isHidden('#signin-unsettled'), true)
     await b.page.click('#signin-button')
     await b.page.waitForURL((u) => u.origin === 'https://app.example')
     const back = JSON.parse(Buffer.from(b.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
@@ -1012,7 +1020,8 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
     const late = (page) => page.evaluate(() => { const real = Date.now(); Date.now = () => real + 15 * 60 * 1000 + 1000 })
     const refused = async (page) => {
       await page.waitForSelector('#signin-old:not([hidden])')
-      assert.equal(await page.textContent('#signin-old'), 'Go back to app.example and sign in again: this request is too old to answer.')
+      assert.equal(await page.textContent('#signin-old'), 'Go back to app.example and sign in again.')
+      assert.equal(await page.textContent('#signin-title'), 'This request is too old to answer.')
       assert.equal(await page.textContent('#error'), '', 'said once')
       assert.deepEqual([await page.isHidden('#signin-button'), await page.isHidden('#signin-new')], [true, true])
       assert.equal(await page.getAttribute('#signin-back', 'href'), 'https://app.example')
@@ -1060,6 +1069,17 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
     assert.equal(await t.page.isHidden('#handoff'), true, 'nothing signed')
     await idle(t.page)
     assert.equal(new URL(t.page.url()).origin, t.site.origin)
+    // The time passing while the passkey is asked: signed, but the app is given nothing.
+    await t.page.goto('about:blank')
+    await t.page.goto(link({ ...request, state: 'S-SLOW' }))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    await t.page.evaluate(() => {
+      const get = navigator.credentials.get.bind(navigator.credentials)
+      navigator.credentials.get = async (o) => { const r = await get(o); const real = Date.now(); Date.now = () => real + 15 * 60 * 1000 + 1000; return r }
+    })
+    await t.page.click('#signin-button')
+    await refused(t.page)
+    assert.equal(arrivals.length, 0)
     // A new arrival (a new tab, or the app's link followed again) is a new history entry, and a new read: answered.
     await t.page.goto('about:blank')
     await t.page.goto(link(request))
@@ -1487,7 +1507,7 @@ test('signing buttons do nothing before a review; the witness refusing is shown;
     await b.page.click('#cosign-sign') // signed again, with no new review: the message goes when it succeeds
     await b.page.waitForSelector('#identity:not([hidden])')
     assert.equal(await b.page.textContent('#error'), '')
-    assert.equal(await b.page.textContent('#status'), 'Co-signed. The change settles once its contest window has passed.')
+    assert.equal(await b.page.textContent('#status'), 'This device is being added to your identity. It can sign in once that is final.')
     assert.equal(await b.page.textContent('#identity-id'), a.identity)
     // The joined identity is remembered; on a reloaded page the signing buttons still do nothing before a review.
     await t.collect()
@@ -1698,7 +1718,7 @@ test('a co-signature whose answer is lost is pending: sent again on reload and b
     await b.page.waitForSelector('#identity:not([hidden])')
     assert.equal(await b.page.textContent('#identity-id'), a.identity)
     assert.equal(await b.page.textContent('#error'), '')
-    assert.equal(await b.page.textContent('#status'), 'Co-signed. The change settles once its contest window has passed.')
+    assert.equal(await b.page.textContent('#status'), 'This device is being added to your identity. It can sign in once that is final.')
     assert.equal(await signers(), 2, 'one signature each, never another')
     // Nothing is pending after a reload, and nothing is sent.
     await t.collect()
@@ -4515,7 +4535,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await go(t.page, request)
     assert.deepEqual(await visible(t.page), ['signin'])
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 7 days.')
-    assert.equal(await t.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
+    assert.equal(await t.page.textContent('#signin-what'), 'You use your passkey for this page.')
     assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
     assert.deepEqual((await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f)))).map((x) => x.replace(/: until about .*/, '')), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
     // No passkey for this site here: said, with the way to make one.
@@ -4550,7 +4570,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await app(b.context)
     await b.cdp.send('WebAuthn.addCredential', { authenticatorId: b.authenticatorId, credential: credentials[0] })
     await go(b.page, { ...request, state: 'S-3' })
-    assert.equal(await b.page.textContent('#signin-what'), 'You use your passkey for this page, or make one.')
+    assert.equal(await b.page.textContent('#signin-what'), 'You use your passkey for this page.')
     // The witness not answering while the identity is looked for: said, and nothing kept.
     t.outage('down')
     await b.page.click('#signin-button')

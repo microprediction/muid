@@ -273,19 +273,19 @@ function signinView (joining) {
   // A passkey here now (made, found or joined): the offer to make one is gone.
   if (root !== null) $('signin-new').hidden = true
   const old = tooOld()
+  // Joined, not yet among the roots with authority as the witness last said: a press would be refused, so none.
+  const unsettled = !old && root !== null && isFor(known) && known.state !== null && !known.state.authority.includes(root.id)
   $('signin-old').hidden = !old
-  $('signin-button').hidden = old
-  if (old) {
-    $('signin-new').hidden = true
-    $('signin-back').href = request.from
-    $('signin-back').textContent = host(request.from)
-  }
+  $('signin-unsettled').hidden = !unsettled
+  $('signin-button').hidden = old || unsettled
+  if (old) $('signin-new').hidden = true
+  for (const id of ['signin-back', 'signin-later']) { $(id).href = request.from; $(id).textContent = host(request.from) }
   for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
   const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
-  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
-  $('signin-what').textContent = root === null ? 'You use your passkey for this page, or make one.' : ''
+  $('signin-title').textContent = old ? 'This request is too old to answer.' : `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
+  $('signin-what').textContent = root === null ? 'You use your passkey for this page.' : ''
   $('signin-button').textContent = 'Allow with your passkey'
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
@@ -590,6 +590,7 @@ async function signDelegation () {
     const s = await signed(r.covers, secret ? { prf: { eval: { first: secretInput(request.from) } } } : undefined)
     const a = s.assertion
     if (pending.delegation !== r || lapsed(r.delegations)) return // withdrawn while the passkey was asked
+    if (asked && tooOld()) { refuseOld(); return } // the request lapsed while the passkey was asked: kept, given nothing
     // Remembered for renewal: what was signed, with its lifetime, never the signature. Remembered first, and only
     // if the workers are still as they were reviewed: a worker is handed nothing if the change (which may retire
     // its agent's old key) was not saved.
@@ -835,7 +836,7 @@ async function cosign () {
       await submit(identity, 'membership', r.cosigned)
     }
     if (await keepRoot(r, ({ cosigned, ...rest }) => ({ ...rest, identity, joining: false, registered: true }))) {
-      $('status').textContent = 'Co-signed. The change settles once its contest window has passed.'
+      $('status').textContent = 'This device is being added to your identity. It can sign in once that is final.'
     }
   } catch (e) { if (mine()) fail(e); return }
   notice()

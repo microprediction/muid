@@ -24,11 +24,12 @@
     <p id="signin-what"></p>
     <p id="secret-ask" hidden><label><input id="give-secret" type="checkbox" checked> Also give <span id="secret-host"></span> a key, made by your passkey, to lock your data there.</label></p>
     <button id="signin-button" class="big" type="button"></button>
-    <p id="signin-old" hidden>Go back to <a id="signin-back"></a> and sign in again: this request is too old to answer.</p>
+    <p id="signin-old" hidden>Go back to <a id="signin-back"></a> and sign in again.</p>
+    <p id="signin-unsettled" hidden>This device is being added to your identity. Once that is final, go back to <a id="signin-later"></a> and sign in again.</p>
     <div id="signin-new" hidden>
-      <p>No passkey on this device yet.</p>
-      <p><button id="signin-create" type="button">New here: create your identity</button></p>
-      <p><button id="signin-join" type="button">Add this device to my identity on another device</button></p>
+      <p>No passkey on this device?</p>
+      <p><button id="signin-create" class="big" type="button">New here: create your identity</button></p>
+      <p><button id="signin-join" class="big" type="button">Add this device to my identity on another device</button></p>
     </div>
     <details>
       <summary>Exactly what your passkey signs</summary>
