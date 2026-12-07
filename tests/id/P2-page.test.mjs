@@ -987,6 +987,7 @@ test('new here, or one on another device: the page asks before any passkey is ma
     await b.page.click('#cosign-sign')
     await b.page.waitForSelector('#signin:not([hidden])')
     assert.equal(await b.page.isHidden('#joining'), true, 'joined, the app\'s request is shown again')
+    assert.equal(await b.page.isHidden('#signin-new'), true, 'a passkey here now: no offer to make one, or to join')
     t.advance(61)
     assert.equal((await t.svc.tick()).length, 1)
     await b.page.click('#signin-button')
@@ -997,6 +998,74 @@ test('new here, or one on another device: the page asks before any passkey is ma
     const { body } = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
     assert.deepEqual([body.identity, body.root, body.agent], [a.identity, bId, 'chatgpt'], 'for the identity, by this device\'s passkey')
     assert.deepEqual(t.problems.filter((p) => !/status of (404|503)/.test(p)), [])
+  } finally { await t.close() }
+})
+
+test('an app\'s request is answered only within 15 minutes of this tab first reading it: a reload keeps the time, a new tab starts its own', { timeout: 180_000 }, async () => {
+  const t = await open()
+  try {
+    const request = { v: 1, agent: 'drive', subject: SUBJECT, aud: 'https://node.example', scopes: ['store.ref'], days: 7, return: 'https://app.example/drive/', state: 'S-OLD' }
+    const link = (r) => t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+    const arrivals = []
+    await t.context.route('https://app.example/**', async (route) => { arrivals.push(route.request().url()); await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }) })
+    await createIdentity(t.page)
+    const late = (page) => page.evaluate(() => { const real = Date.now(); Date.now = () => real + 15 * 60 * 1000 + 1000 })
+    const refused = async (page) => {
+      await errorIs(page, 'This request from app.example is too old to answer. Go back to app.example and sign in again.')
+      await page.waitForSelector('#signin-old:not([hidden])')
+      assert.deepEqual([await page.isHidden('#signin-button'), await page.isHidden('#signin-new')], [true, true])
+      assert.equal(await page.getAttribute('#signin-back', 'href'), 'https://app.example')
+      assert.equal(await page.textContent('#signin-back'), 'app.example')
+      await idle(page)
+      assert.equal(new URL(page.url()).origin, t.site.origin, 'nothing answered')
+    }
+    // Read, then reloaded: the same time, still within it, and the view as ever.
+    await t.page.goto('about:blank')
+    await t.page.goto(link(request))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    const first = await t.page.evaluate(() => history.state.requestRead)
+    assert.equal(first.state, 'S-OLD')
+    assert.ok(Math.abs(first.at - Date.now()) < 60_000)
+    await t.page.reload()
+    await t.page.waitForSelector('#signin:not([hidden])')
+    assert.deepEqual(await t.page.evaluate(() => history.state.requestRead), first, 'a reload keeps the time')
+    assert.deepEqual([await t.page.isHidden('#signin-old'), await t.page.isHidden('#signin-button')], [true, false])
+    // A time kept for another request, or one still to come, is no time of this one's: read afresh.
+    for (const kept of [{ state: 'S-ELSE', at: Date.now() - 16 * 60 * 1000 }, { state: 'S-OLD', at: Date.now() + 60 * 60 * 1000 }]) {
+      await t.page.evaluate((k) => history.replaceState({ requestRead: k }, ''), kept)
+      await t.page.reload()
+      await t.page.waitForSelector('#signin:not([hidden])')
+      const now = await t.page.evaluate(() => history.state.requestRead)
+      assert.deepEqual([now.state, Math.abs(now.at - Date.now()) < 60_000, await t.page.isHidden('#signin-old')], ['S-OLD', true, true], kept.state)
+    }
+    // The time passes while the page is open: the press is refused before any passkey is asked.
+    await late(t.page)
+    await t.page.click('#signin-button')
+    await refused(t.page)
+    // Reloaded after the time: refused as it loads.
+    await t.page.evaluate((at) => history.replaceState({ requestRead: { state: 'S-OLD', at } }, ''), Date.now() - 16 * 60 * 1000)
+    await t.page.reload()
+    await t.page.waitForSelector('#signin-old:not([hidden])')
+    assert.equal(await t.page.isHidden('#signin-button'), true)
+    // On the full page, the time passing between the review and the press: nothing signed, nothing answered.
+    await t.page.goto('about:blank')
+    await t.page.goto(link({ ...request, state: 'S-FULL' }))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    await t.page.click('#signin-more')
+    await t.page.waitForSelector('#review-panel:not([hidden])')
+    await late(t.page)
+    await t.page.click('#sign')
+    await errorIs(t.page, 'This request from app.example is too old to answer. Go back to app.example and sign in again.')
+    assert.equal(await t.page.isHidden('#handoff'), true, 'nothing signed')
+    await idle(t.page)
+    assert.equal(new URL(t.page.url()).origin, t.site.origin)
+    // A new arrival (a new tab, or the app's link followed again) is a new history entry, and a new read: answered.
+    await t.page.goto('about:blank')
+    await t.page.goto(link(request))
+    await t.page.waitForSelector('#signin:not([hidden])')
+    await t.page.click('#signin-button')
+    await t.page.waitForURL((u) => u.origin === 'https://app.example')
+    assert.equal(arrivals.length, 1)
   } finally { await t.close() }
 })
 

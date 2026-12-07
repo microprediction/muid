@@ -61,6 +61,25 @@ let unread
 try {
   request = readRequest(location.hash)
 } catch (e) { unread = e }
+// A request is answered only within REQUEST_AGE of when this tab first read it, as an authorization request lapses
+// in OAuth: one held longer (a join that took its time, a tab left open) is refused, and the person sent back to the
+// app to ask again. The time is kept, with the request's state, in this history entry (not browser storage, SPEC
+// §7): a reload keeps it, and a new tab or a new arrival is a new entry, and a new read.
+const REQUEST_AGE = 15 * 60 * 1000
+const readAt = request === null ? null : firstRead(request.state)
+function firstRead (state) {
+  const now = Date.now()
+  const kept = history.state?.requestRead
+  if (kept?.state === state && kept.at > 0 && kept.at <= now) return kept.at
+  history.replaceState({ requestRead: { state, at: now } }, '')
+  return now
+}
+const tooOld = () => request !== null && Date.now() - readAt > REQUEST_AGE
+// Said where it is found too old, with the way back on the sign-in view (signinView).
+function refuseOld () {
+  fail(new Error(`This request from ${host(request.from)} is too old to answer. Go back to ${host(request.from)} and sign in again.`))
+  show()
+}
 let filled = false
 let reviewed = false
 // The sign-in view: for one arriving with a request, what it asks and one button, until they ask for more.
@@ -251,6 +270,16 @@ function signinView (joining) {
   $('signin').hidden = !on
   $('heading').hidden = on
   if (!on) return
+  // A passkey here now (made, found or joined): the offer to make one is gone.
+  if (root !== null) $('signin-new').hidden = true
+  const old = tooOld()
+  $('signin-old').hidden = !old
+  $('signin-button').hidden = old
+  if (old) {
+    $('signin-new').hidden = true
+    $('signin-back').href = request.from
+    $('signin-back').textContent = host(request.from)
+  }
   for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
@@ -555,6 +584,7 @@ async function signDelegation () {
   // The application that asked for this worker's key, and for a secret, is given it from the same assertion, if the
   // person leaves it ticked.
   const asked = request !== null && asks(request, r.delegations)
+  if (asked && tooOld()) { refuseOld(); return } // nothing is signed for it, and the app is not answered
   const secret = asked && request.sealTo !== undefined && $('give-secret').checked
   try {
     const s = await signed(r.covers, secret ? { prf: { eval: { first: secretInput(request.from) } } } : undefined)
@@ -635,6 +665,7 @@ async function proceed (before) {
 const activeSignin = () => !$('signin').hidden
 $('signin-button').addEventListener('click', async () => {
   if (!activeSignin()) return
+  if (tooOld()) { refuseOld(); return } // before any passkey is asked
   const before = told()
   $('error').textContent = ''
   $('signin-new').hidden = true
