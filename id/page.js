@@ -279,6 +279,7 @@ function signinView (joining) {
   $('signin-unsettled').hidden = !unsettled
   $('signin-button').hidden = old || unsettled
   if (old) $('signin-new').hidden = true
+  if (unsettled) $('status').textContent = '' // said once, by the line above
   for (const id of ['signin-back', 'signin-later']) { $(id).href = request.from; $(id).textContent = host(request.from) }
   for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").

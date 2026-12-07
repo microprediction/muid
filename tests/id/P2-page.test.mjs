@@ -991,7 +991,7 @@ test('new here, or one on another device: the page asks before any passkey is ma
     // Not final yet: no Allow, which would be refused, but what is happening and the way back to the app.
     await b.page.waitForSelector('#signin-unsettled:not([hidden])')
     assert.equal(await b.page.textContent('#signin-unsettled'), 'This device is being added to your identity. Once that is final, go back to app.example and sign in again.')
-    assert.deepEqual([await b.page.isHidden('#signin-button'), await b.page.getAttribute('#signin-later', 'href')], [true, 'https://app.example'])
+    assert.deepEqual([await b.page.isHidden('#signin-button'), await b.page.getAttribute('#signin-later', 'href'), await b.page.textContent('#status')], [true, 'https://app.example', ''])
     t.advance(61)
     assert.equal((await t.svc.tick()).length, 1)
     // Final: the request, read minutes ago in this tab, is answered on a press.
