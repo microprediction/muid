@@ -11,9 +11,10 @@
 //                        the first run, readable by its owner only) and its holdings (holdings.sqlite).
 //                        A backup takes a consistent copy of the holdings without stopping the witness: it connects
 //                        to backup/copy.sock and reads one line, "ok <bytes>" once backup/holdings.sqlite is a whole,
-//                        synced copy, or "error <message>" with the last copy left as it was. backup/ is readable by
-//                        this process's user alone, and so are the socket and the copy, which hold what the
-//                        holdings do: protect it as they are protected.
+//                        synced copy, or "error <message>", after which the copy there is whole (the last one or
+//                        this one) or absent. backup/ is a directory (not a link) readable by this process's user
+//                        alone (and root), and so are the socket and the copy, which hold what the holdings do:
+//                        protect it as they are protected.
 //   MUID_RP_ID           the passkeys' rp ID; the origin's host unless given (a parent domain of it).
 //   MUID_PORT, MUID_HOST where to listen; 8080 at 127.0.0.1 unless given.
 //   MUID_LOG_URL         a transparency log to append to (log/cmd/muid-log). Without one the log is kept in
@@ -183,6 +184,8 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
 // holdings to a fixed path, one at a time. A socket left by a process that ended is removed before listening.
 async function copySocket (dir, holdings, log) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
+  // mkdir takes a link to a directory as one, and chmod follows it: the copy would be written where the link points.
+  if (!lstatSync(dir).isDirectory()) throw new Error(`${dir} is not a directory of its own`)
   await chmod(dir, 0o700)
   const path = join(dir, 'copy.sock')
   let stale

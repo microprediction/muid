@@ -345,8 +345,8 @@ test('the same requests over memory and over SQLite with restarts: the same answ
   assert.ok(restarts > 0 && lost > 0, 'the runs restart the store and lose log answers')
 })
 
-// A backup's copy (SPEC §5): whole or absent, readable by this user alone, and a consistent cut taken while the
-// witness goes on.
+// A backup's copy (SPEC §5): whole or absent, readable by this user alone, and the file as it stood between two of
+// its statements, taken while the witness goes on.
 test('a copy: a whole holdings file another witness can open, with what was kept; replaced, never accumulated', async () => {
   const file = fresh()
   const target = join(file, '..', 'copy.sqlite')
@@ -398,6 +398,28 @@ test('a copy taken while updates are under way holds, for each identity, an entr
   }
   copied.close()
   h.close()
+})
+
+test('a copy taken between an outbox kept and its append is what a crash then leaves: restored, the outbox is appended first', async () => {
+  const file = fresh()
+  const target = join(file, '..', 'copy.sqlite')
+  const h = sqliteHoldings(file)
+  const log = lossy()
+  const s = service(h, log)
+  await s.submit('root', rootText('a'))
+  log.lose = true
+  assert.deepEqual((await s.submit('membership', signed('membership', mBody(2, ['a'], IDENTITY), 'a'))).body, { ok: false, reason: 'log' })
+  const waiting = (await h.get(IDENTITY)).outbox.texts
+  h.copy(target)
+  h.close()
+  const copied = sqliteHoldings(target)
+  assert.deepEqual((await copied.get(IDENTITY)).outbox.texts, waiting, 'the copy holds the outbox')
+  const restored = memoryLog()
+  const r = service(copied, restored)
+  assert.equal((await r.head()).status, 200)
+  assert.deepEqual(restored.entries().slice(0, waiting.length), waiting, 'the next request appends it first, as after a crash')
+  assert.deepEqual((await r.records()).anchors, waiting)
+  copied.close()
 })
 
 test('a copy that cannot be made says so, leaves nothing half-written, and leaves the last copy as it was', async () => {

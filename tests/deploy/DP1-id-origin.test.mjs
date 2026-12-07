@@ -2,7 +2,7 @@
 // witness service with holdings and a key that outlast the process; nothing else is served.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, statSync, writeFileSync, cpSync, mkdirSync, symlinkSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync, cpSync, mkdirSync, symlinkSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { connect, createServer as createSocketServer } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { spawn } from 'node:child_process'
@@ -297,4 +297,10 @@ test('a socket left by a process that ended is removed at start; anything else i
   }
   writeFileSync(sock, 'not a socket')
   await assert.rejects(start(local(data), quiet), { message: `${sock} is in the way of the backup socket` })
+  // A link to a directory in backup/'s place would take the copy and the socket elsewhere.
+  const linked = dir()
+  const elsewhere = dir()
+  symlinkSync(elsewhere, join(linked, 'backup'))
+  await assert.rejects(start(local(linked), quiet), { message: `${join(linked, 'backup')} is not a directory of its own` })
+  assert.deepEqual(readdirSync(elsewhere), [], 'nothing written there')
 })
