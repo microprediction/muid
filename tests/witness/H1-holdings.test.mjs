@@ -3,7 +3,7 @@
 // whole when it ends or not at all, and still there after the process is gone. The in-memory store is its oracle.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, statSync, existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -343,4 +343,100 @@ test('the same requests over memory and over SQLite with restarts: the same answ
     }
   }), { numRuns: runs(150) })
   assert.ok(restarts > 0 && lost > 0, 'the runs restart the store and lose log answers')
+})
+
+// A backup's copy (SPEC §5): whole or absent, readable by this user alone, and the file as it stood between two of
+// its statements, taken while the witness goes on.
+test('a copy: a whole holdings file another witness can open, with what was kept; replaced, never accumulated', async () => {
+  const file = fresh()
+  const target = join(file, '..', 'copy.sqlite')
+  const h = sqliteHoldings(file)
+  const s = service(h)
+  await s.submit('root', rootText('a'))
+  await s.submit('membership', signed('membership', M2, 'a'))
+  const bytes = h.copy(target)
+  assert.equal(bytes, statSync(target).size)
+  assert.equal(statSync(target).mode & 0o777, 0o600)
+  assert.equal(existsSync(target + '.part'), false)
+  const before = await s.records()
+  await s.submit('root', rootText('b'))
+  const copied = sqliteHoldings(target) // the original is still held: the copy is a file of its own
+  assert.deepEqual(await service(copied, s.log).records(), before, 'what was kept when the copy was taken')
+  copied.close()
+  h.copy(target)
+  const again = sqliteHoldings(target)
+  assert.deepEqual(await service(again, s.log).records(), await s.records(), 'the next copy replaces it')
+  again.close()
+  assert.deepEqual(readdirSync(join(file, '..')).filter((f) => f.startsWith('copy')), ['copy.sqlite'])
+  h.close()
+})
+
+test('a copy taken while updates are under way holds, for each identity, an entry the witness kept, never part of one', async () => {
+  const file = fresh()
+  const target = join(file, '..', 'copy.sqlite')
+  const h = sqliteHoldings(file)
+  const ids = Array.from({ length: 8 }, (_, i) => String(i).repeat(64))
+  const kept = new Map(ids.map((id) => [id, [undefined]]))
+  const step = (id, n) => h.update(id, async () => {
+    await new Promise((resolve) => setImmediate(resolve))
+    const entry = { held: { identity: id }, n, pad: 'x'.repeat(5000 * n) }
+    kept.get(id).push(n)
+    return { entry, value: n }
+  })
+  const all = ids.flatMap((id) => [1, 2, 3].map((n) => step(id, n)))
+  await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
+  const seen = new Map(ids.map((id) => [id, [...kept.get(id)]])) // what each had kept by the time of the copy
+  h.copy(target)
+  await Promise.all(all)
+  const copied = sqliteHoldings(target)
+  for (const id of ids) {
+    const e = await copied.get(id)
+    const n = e?.n
+    assert.ok(seen.get(id).includes(n), `${id.slice(0, 1)}: ${n} is one it had kept by then`)
+    if (e !== undefined) assert.equal(e.pad.length, 5000 * n, 'whole')
+  }
+  copied.close()
+  h.close()
+})
+
+test('a copy taken between an outbox kept and its append is what a crash then leaves: restored, the outbox is appended first', async () => {
+  const file = fresh()
+  const target = join(file, '..', 'copy.sqlite')
+  const h = sqliteHoldings(file)
+  const log = lossy()
+  const s = service(h, log)
+  await s.submit('root', rootText('a'))
+  log.lose = true
+  assert.deepEqual((await s.submit('membership', signed('membership', mBody(2, ['a'], IDENTITY), 'a'))).body, { ok: false, reason: 'log' })
+  const waiting = (await h.get(IDENTITY)).outbox.texts
+  h.copy(target)
+  h.close()
+  const copied = sqliteHoldings(target)
+  assert.deepEqual((await copied.get(IDENTITY)).outbox.texts, waiting, 'the copy holds the outbox')
+  const restored = memoryLog()
+  const r = service(copied, restored)
+  assert.equal((await r.head()).status, 200)
+  assert.deepEqual(restored.entries().slice(0, waiting.length), waiting, 'the next request appends it first, as after a crash')
+  assert.deepEqual((await r.records()).anchors, waiting)
+  copied.close()
+})
+
+test('a copy that cannot be made says so, leaves nothing half-written, and leaves the last copy as it was', async () => {
+  const file = fresh()
+  const h = sqliteHoldings(file)
+  const target = join(file, '..', 'copy.sqlite')
+  h.copy(target)
+  const last = readFileSync(target)
+  assert.throws(() => h.copy(join(file, '..', 'missing', 'copy.sqlite')))
+  mkdirSync(join(file, '..', 'blocked.sqlite'))
+  writeFileSync(join(file, '..', 'blocked.sqlite', 'x'), '')
+  assert.throws(() => h.copy(join(file, '..', 'blocked.sqlite')))
+  assert.equal(existsSync(join(file, '..', 'blocked.sqlite.part')), false, 'the part removed')
+  writeFileSync(target + '.part', 'left by a copy that was cut off')
+  h.copy(target)
+  assert.equal(existsSync(target + '.part'), false, 'a part left before is replaced')
+  assert.notEqual(readFileSync(target).length, 0)
+  assert.deepEqual(readFileSync(target).subarray(0, 16), last.subarray(0, 16))
+  h.close()
 })

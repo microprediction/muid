@@ -5,9 +5,14 @@
 //   kept whole when it ends, or not at all   an entry is written by one statement, which is one transaction;
 //   still there after a restart           the transaction is in the write-ahead log, synced to disk, before the
 //                                         update answers (synchronous = FULL).
+// A copy (`copy`) is the file as it stood between two of its statements: node:sqlite runs one statement at a time on
+// this one connection, and each entry is written by one. That is a state the file passes through, the one a crash at
+// that moment would leave; an outbox in it is appended when the restored file is next updated, as after a crash.
 // An entry is the JSON of what the service keeps: the holding, a cached head, an outbox. One that cannot be read is a
 // failure (the service answers 503), never an absent identity. The witness key is not kept here.
 import { DatabaseSync } from 'node:sqlite'
+import { openSync, fsyncSync, closeSync, renameSync, rmSync, chmodSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { serial } from './service.js'
 
 const FORMAT = 1
@@ -39,6 +44,7 @@ export function sqliteHoldings (file, { cache = 1024 } = {}) {
   const select = db.prepare('SELECT entry FROM holdings WHERE identity = ?')
   const upsert = db.prepare('INSERT INTO holdings (identity, entry) VALUES (?, ?) ON CONFLICT (identity) DO UPDATE SET entry = excluded.entry')
   const all = db.prepare('SELECT identity FROM holdings ORDER BY identity')
+  const vacuumInto = db.prepare('VACUUM INTO ?')
   const held = new Map()
   const queue = serial()
 
@@ -72,6 +78,26 @@ export function sqliteHoldings (file, { cache = 1024 } = {}) {
       })
     },
     inFlight: queue.size,
+    // A whole copy of the file at `target`, or none: written beside it, synced, made readable by this user alone, and
+    // only then renamed over the last one; the directory is synced too. Returns its size in bytes. A failure after the
+    // rename (the directory's sync) leaves the new copy there: whatever is thrown, `target` is whole (the last copy or this one) or absent.
+    copy (target) {
+      const part = `${target}.part`
+      rmSync(part, { force: true })
+      try {
+        vacuumInto.run(part)
+        // Stryker disable next-line all: what syncing gives is kept across a power loss, which no test can cut
+        sync(part)
+        chmodSync(part, 0o600)
+        renameSync(part, target)
+      } catch (e) {
+        rmSync(part, { force: true })
+        throw e
+      }
+      // Stryker disable next-line all: as above, the rename's own survival of a power loss
+      sync(dirname(target))
+      return statSync(target).size
+    },
     // Lets the file go. Nothing is answered from memory afterwards: every later call fails.
     close () {
       held.clear()
@@ -79,3 +105,6 @@ export function sqliteHoldings (file, { cache = 1024 } = {}) {
     },
   })
 }
+
+// Stryker disable next-line all: reached only from the syncs above, whose effect no test can observe
+const sync = (path) => { const fd = openSync(path, 'r'); try { fsyncSync(fd) } finally { closeSync(fd) } }
