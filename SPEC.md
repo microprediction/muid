@@ -635,7 +635,14 @@ another format is refused. Up to a set number of entries are also held in memory
 holding's R8 state is still computed once. Limits: the file is on the witness's own disk, not a network share; the
 guarantee after power loss is SQLite's for `synchronous = FULL` on the host's `fsync`; and a file restored from an
 older copy makes the witness forget records it signed since (their texts are in the log, and it does not read them
-back), so a restore is an operator's decision, not something the service recovers from by itself.
+back), so a restore is an operator's decision, not something the service recovers from by itself. A backup takes
+its copy from the running witness instead of stopping it (`deploy/id-origin.mjs`): it connects to a socket in the
+data directory's `backup/`, which only the witness's own user can enter, and the witness writes a copy to a fixed
+path there and answers one line, `ok <bytes>` or `error <message>`. The copy is a consistent cut (node:sqlite runs
+one statement at a time on the witness's one connection, and each update is one statement), written beside its path,
+synced and renamed over the last copy, so the copy there is whole or absent, and there is only ever one. It holds
+everything the holdings do and is protected as they are; restoring it carries the limit above. A copy holds the
+witness while it is written, about 0.3 s for 100 MB, and one over 256 MB is logged with a warning.
 
 Tested against `model/settled.mjs`'s `witness` on random histories of owner and thief moves and passing time: each
 record goes through admission, the model is given what was admitted, and the anchors and settlements signed are the

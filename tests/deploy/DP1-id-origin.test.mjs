@@ -2,7 +2,9 @@
 // witness service with holdings and a key that outlast the process; nothing else is served.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, statSync, writeFileSync, cpSync, mkdirSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync, cpSync, mkdirSync, symlinkSync, existsSync, rmSync } from 'node:fs'
+import { connect, createServer as createSocketServer } from 'node:net'
+import { DatabaseSync } from 'node:sqlite'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -237,4 +239,62 @@ test('a restart on the same data, its log in memory and so empty again: identiti
     assert.equal((await rp.acceptClaim(await ask(second, key2, witness, 3), call(), () => {})).ok, true)
     assert.deepEqual((await (await fetch(witness + `v1/identities/${identity}/records`)).json()).roots, [rootText])
   } finally { await s.close() }
+})
+
+// The backup route (SPEC §5): a backup asks the running witness for a copy instead of stopping it.
+const ask = (path) => new Promise((resolve, reject) => {
+  let line = ''
+  const c = connect(path)
+  c.on('data', (d) => { line += d })
+  c.on('end', () => resolve(line))
+  c.on('error', reject)
+})
+
+test('a backup asks the running witness for a copy: one line, the copy whole and readable by this user alone', async () => {
+  const data = dir()
+  const s = await start(local(data), quiet)
+  const sock = join(data, 'backup', 'copy.sock')
+  try {
+    assert.equal(statSync(join(data, 'backup')).mode & 0o777, 0o700)
+    assert.equal(statSync(sock).mode & 0o777, 0o600)
+    const text = envelope.wrap(envelope.seal('root', { pub: KEY, rp_id: 'localhost' }).payload)
+    const identity = rootModule.identityOf(rootModule.checkRoot(text, { rpId: 'localhost' }).id)
+    assert.equal((await fetch(s.url + '/witness/v1/records', { method: 'POST', body: JSON.stringify({ identity, type: 'root', text }) })).status, 200)
+    const line = await ask(sock)
+    const copy = join(data, 'backup', 'holdings.sqlite')
+    assert.equal(line, `ok ${statSync(copy).size}\n`)
+    assert.equal(statSync(copy).mode & 0o777, 0o600)
+    const db = new DatabaseSync(copy, { readOnly: true })
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
+    assert.deepEqual(db.prepare('SELECT identity FROM holdings').all().map((r) => r.identity), [identity])
+    db.close()
+    assert.deepEqual(await Promise.all([ask(sock), ask(sock)]), [line, line], 'asked twice at once: one copy at a time')
+    // A copy that cannot be made is answered, and the witness goes on.
+    rmSync(copy)
+    mkdirSync(copy)
+    writeFileSync(join(copy, 'x'), '')
+    assert.match(await ask(sock), /^error \S.*\n$/)
+    assert.equal((await fetch(s.url + '/witness/v1/identities/' + identity + '/records')).status, 200)
+  } finally {
+    await s.close()
+  }
+  assert.equal(existsSync(sock), false, 'the socket goes with the process')
+})
+
+test('a socket left by a process that ended is removed at start; anything else in its place stops the start', async () => {
+  const data = dir()
+  mkdirSync(join(data, 'backup'))
+  const sock = join(data, 'backup', 'copy.sock')
+  const left = createSocketServer()
+  await new Promise((resolve) => left.listen(sock, resolve))
+  left.unref() // listening still, as a socket file a crashed process leaves behind is still there
+  const s = await start(local(data), quiet)
+  try {
+    assert.match(await ask(sock), /^ok \d+\n$/, 'the witness answers on it, not the one left behind')
+  } finally {
+    await s.close()
+    left.close()
+  }
+  writeFileSync(sock, 'not a socket')
+  await assert.rejects(start(local(data), quiet), { message: `${sock} is in the way of the backup socket` })
 })
