@@ -1011,8 +1011,9 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
     await createIdentity(t.page)
     const late = (page) => page.evaluate(() => { const real = Date.now(); Date.now = () => real + 15 * 60 * 1000 + 1000 })
     const refused = async (page) => {
-      await errorIs(page, 'This request from app.example is too old to answer. Go back to app.example and sign in again.')
       await page.waitForSelector('#signin-old:not([hidden])')
+      assert.equal(await page.textContent('#signin-old'), 'Go back to app.example and sign in again: this request is too old to answer.')
+      assert.equal(await page.textContent('#error'), '', 'said once')
       assert.deepEqual([await page.isHidden('#signin-button'), await page.isHidden('#signin-new')], [true, true])
       assert.equal(await page.getAttribute('#signin-back', 'href'), 'https://app.example')
       assert.equal(await page.textContent('#signin-back'), 'app.example')

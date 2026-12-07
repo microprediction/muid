@@ -75,10 +75,10 @@ function firstRead (state) {
   return now
 }
 const tooOld = () => request !== null && Date.now() - readAt > REQUEST_AGE
-// Said where it is found too old, with the way back on the sign-in view (signinView).
+// Said once: on the sign-in view by its line with the way back (signinView); on the full page, as the error.
 function refuseOld () {
-  fail(new Error(`This request from ${host(request.from)} is too old to answer. Go back to ${host(request.from)} and sign in again.`))
   show()
+  if ($('signin').hidden) fail(new Error(`This request from ${host(request.from)} is too old to answer. Go back to ${host(request.from)} and sign in again.`))
 }
 let filled = false
 let reviewed = false
