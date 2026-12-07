@@ -4907,13 +4907,14 @@ test('an application\'s secret: from the passkey that signs, sealed to the appli
     await t.page.click('#signin-more')
     await t.page.waitForSelector('#request:not([hidden])')
     assert.equal(await t.page.isHidden('#request-secret'), false, 'asked for, the full page says so')
-    // A joining passkey is not asked to give one.
+    // A joining passkey is not asked to give one: it is shown its join, the request waiting till it has joined.
     const jn = await t.device()
     await jn.page.click('#join-button')
     await jn.page.waitForSelector('#joining:not([hidden])')
     await jn.page.goto('about:blank')
     await jn.page.goto(link({ ...request, state: 'S-9' }))
-    await jn.page.waitForSelector('#signin:not([hidden])')
+    await jn.page.waitForSelector('#joining:not([hidden])')
+    assert.equal(await jn.page.isHidden('#signin'), true)
     assert.equal(await jn.page.isHidden('#secret-ask'), true)
     await t.page.goto('about:blank')
     await t.page.goto(link({ ...plain, state: 'S-7' }))
