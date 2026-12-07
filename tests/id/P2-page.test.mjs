@@ -4539,6 +4539,10 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await j.page.goto(link({ ...request, state: 'S-J' }))
     await j.page.waitForSelector('#joining:not([hidden])')
     assert.deepEqual(await visible(j.page), ['joining', 'heading'], 'and so it is when an app asks')
+    // Were the sign-in shown to it all the same (a script, a later change of the page), it signs nothing, and says why.
+    await j.page.evaluate(() => { document.getElementById('signin').hidden = false; document.getElementById('signin-button').textContent = 'Allow' })
+    await j.page.click('#signin-button')
+    await errorIs(j.page, 'This passkey is joining an identity and can sign nothing until that change has settled.')
     assert.equal(new URL(j.page.url()).origin, t.site.origin)
 
     // The passkey request refused: nothing said but the way on, and nothing kept.
