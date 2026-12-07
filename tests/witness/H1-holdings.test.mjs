@@ -341,7 +341,12 @@ test('the same requests over memory and over SQLite with restarts: the same answ
     } finally {
       stores[1].close()
     }
-  }), { numRuns: runs(150) })
+  }), {
+    numRuns: runs(150),
+    // One history that does both, run every time as well as the random ones: with few runs (the twins run 30) the
+    // random ones alone sometimes do neither, about once in forty, and the check below failed for no fault.
+    examples: [[[{ do: 'submit', k: 'rootA' }, { do: 'lose' }, { do: 'submit', k: 'xa' }, { do: 'restart' }, { do: 'records' }, { do: 'head' }]]],
+  })
   assert.ok(restarts > 0 && lost > 0, 'the runs restart the store and lose log answers')
 })
 
