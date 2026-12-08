@@ -992,6 +992,12 @@ test('new here, or one on another device: the page asks before any passkey is ma
     await b.page.waitForSelector('#signin-unsettled:not([hidden])')
     assert.equal(await b.page.textContent('#signin-unsettled'), 'This device is being added to your identity. Once that is final, go back to app.example and sign in again.')
     assert.deepEqual([await b.page.isHidden('#signin-button'), await b.page.getAttribute('#signin-later', 'href'), await b.page.textContent('#status')], [true, 'https://app.example', ''])
+    // Too old meanwhile: that is what is said, once.
+    await b.page.evaluate((at) => history.replaceState({ requestRead: { state: 'S-2', at } }, ''), Date.now() - 16 * 60 * 1000)
+    await b.page.reload()
+    await b.page.waitForSelector('#signin-old:not([hidden])')
+    assert.deepEqual([await b.page.isHidden('#signin-unsettled'), await b.page.isHidden('#signin-button')], [true, true])
+    await b.page.evaluate((at) => history.replaceState({ requestRead: { state: 'S-2', at } }, ''), Date.now())
     t.advance(61)
     assert.equal((await t.svc.tick()).length, 1)
     // Final: the request, read minutes ago in this tab, is answered on a press.
@@ -1041,7 +1047,7 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
     assert.deepEqual(await t.page.evaluate(() => history.state.requestRead), first, 'a reload keeps the time')
     assert.deepEqual([await t.page.isHidden('#signin-old'), await t.page.isHidden('#signin-button')], [true, false])
     // A time kept for another request, or one still to come, is no time of this one's: read afresh.
-    for (const kept of [{ state: 'S-ELSE', at: Date.now() - 16 * 60 * 1000 }, { state: 'S-OLD', at: Date.now() + 60 * 60 * 1000 }]) {
+    for (const kept of [{ state: 'S-ELSE', at: Date.now() - 16 * 60 * 1000 }, { state: 'S-OLD', at: Date.now() + 60 * 60 * 1000 }, { state: 'S-OLD', at: 0 }]) {
       await t.page.evaluate((k) => history.replaceState({ requestRead: k }, ''), kept)
       await t.page.reload()
       await t.page.waitForSelector('#signin:not([hidden])')
@@ -1049,9 +1055,11 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
       assert.deepEqual([now.state, Math.abs(now.at - Date.now()) < 60_000, await t.page.isHidden('#signin-old')], ['S-OLD', true, true], kept.state)
     }
     // The time passes while the page is open: the press is refused before any passkey is asked.
+    await t.page.evaluate(() => { const get = navigator.credentials.get.bind(navigator.credentials); globalThis.asked = 0; navigator.credentials.get = (o) => { globalThis.asked++; return get(o) } })
     await late(t.page)
     await t.page.click('#signin-button')
     await refused(t.page)
+    assert.equal(await t.page.evaluate(() => globalThis.asked), 0, 'no passkey asked')
     // Reloaded after the time: refused as it loads.
     await t.page.evaluate((at) => history.replaceState({ requestRead: { state: 'S-OLD', at } }, ''), Date.now() - 16 * 60 * 1000)
     await t.page.reload()

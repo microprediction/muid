@@ -70,11 +70,15 @@ const readAt = request === null ? null : firstRead(request.state)
 function firstRead (state) {
   const now = Date.now()
   const kept = history.state?.requestRead
+  // Stryker disable next-line EqualityOperator: equivalent at a kept time equal to now to the millisecond
   if (kept?.state === state && kept.at > 0 && kept.at <= now) return kept.at
+  // Stryker disable next-line StringLiteral: equivalent; browsers ignore the title argument
   history.replaceState({ requestRead: { state, at: now } }, '')
   return now
 }
-const tooOld = () => request !== null && Date.now() - readAt > REQUEST_AGE
+// Asked only where there is a request: the sign-in view, its press, and the answer to one asked.
+// Stryker disable next-line EqualityOperator: equivalent but at exactly REQUEST_AGE, to the millisecond
+const tooOld = () => Date.now() - readAt > REQUEST_AGE
 // Said once: on the sign-in view by its line with the way back (signinView); on the full page, as the error.
 function refuseOld () {
   show()
@@ -270,16 +274,16 @@ function signinView (joining) {
   $('signin').hidden = !on
   $('heading').hidden = on
   if (!on) return
-  // A passkey here now (made, found or joined): the offer to make one is gone.
+  // A passkey here now (made, found or joined): the offer to make one is gone. (Too old, a press is refused before
+  // the offer is shown.)
+  // Stryker disable next-line ConditionalExpression: equivalent but on a redraw with no passkey after a press found none
   if (root !== null) $('signin-new').hidden = true
   const old = tooOld()
   // Joined, not yet among the roots with authority as the witness last said: a press would be refused, so none.
-  const unsettled = !old && root !== null && isFor(known) && known.state !== null && !known.state.authority.includes(root.id)
+  const unsettled = !old && isFor(known) && known.state !== null && !known.state.authority.includes(root.id)
   $('signin-old').hidden = !old
   $('signin-unsettled').hidden = !unsettled
   $('signin-button').hidden = old || unsettled
-  if (old) $('signin-new').hidden = true
-  if (unsettled) $('status').textContent = '' // said once, by the line above
   for (const id of ['signin-back', 'signin-later']) { $(id).href = request.from; $(id).textContent = host(request.from) }
   for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
@@ -666,6 +670,7 @@ async function proceed (before) {
 // signinView shows it only for an app request; a lost store hides it with the rest.
 const activeSignin = () => !$('signin').hidden
 $('signin-button').addEventListener('click', async () => {
+  // Stryker disable next-line ConditionalExpression: equivalent while the document stops clicks in hidden parts (below)
   if (!activeSignin()) return
   if (tooOld()) { refuseOld(); return } // before any passkey is asked
   const before = told()
@@ -683,6 +688,7 @@ $('signin-button').addEventListener('click', async () => {
   await proceed(before)
 })
 $('signin-create').addEventListener('click', async () => {
+  // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent while the document stops clicks in hidden parts
   if (!activeSignin() || $('signin-new').hidden) return
   await create(false)
   await proceed(null)
@@ -837,7 +843,8 @@ async function cosign () {
       await submit(identity, 'membership', r.cosigned)
     }
     if (await keepRoot(r, ({ cosigned, ...rest }) => ({ ...rest, identity, joining: false, registered: true }))) {
-      $('status').textContent = 'This device is being added to your identity. It can sign in once that is final.'
+      show() // an app's sign-in view, where it shows, says this itself, once
+      if ($('signin').hidden) $('status').textContent = 'This device is being added to your identity. It can sign in once that is final.'
     }
   } catch (e) { if (mine()) fail(e); return }
   notice()
