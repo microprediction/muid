@@ -61,6 +61,29 @@ let unread
 try {
   request = readRequest(location.hash)
 } catch (e) { unread = e }
+// A request is answered only within REQUEST_AGE of when this tab first read it, as an authorization request lapses
+// in OAuth: one held longer (a join that took its time, a tab left open) is refused, and the person sent back to the
+// app to ask again. The time is kept, with the request's state, in this history entry (not browser storage, SPEC
+// §7): a reload keeps it, and a new tab or a new arrival is a new entry, and a new read.
+const REQUEST_AGE = 15 * 60 * 1000
+const readAt = request === null ? null : firstRead(request.state)
+function firstRead (state) {
+  const now = Date.now()
+  const kept = history.state?.requestRead
+  // Stryker disable next-line EqualityOperator: equivalent at a kept time equal to now to the millisecond
+  if (kept?.state === state && kept.at > 0 && kept.at <= now) return kept.at
+  // Stryker disable next-line StringLiteral: equivalent; browsers ignore the title argument
+  history.replaceState({ requestRead: { state, at: now } }, '')
+  return now
+}
+// Asked only where there is a request: the sign-in view, its press, and the answer to one asked.
+// Stryker disable next-line EqualityOperator: equivalent but at exactly REQUEST_AGE, to the millisecond
+const tooOld = () => Date.now() - readAt > REQUEST_AGE
+// Said once: on the sign-in view by its line with the way back (signinView); on the full page, as the error.
+function refuseOld () {
+  show()
+  if ($('signin').hidden) fail(new Error(`This request from ${host(request.from)} is too old to answer. Go back to ${host(request.from)} and sign in again.`))
+}
 let filled = false
 let reviewed = false
 // The sign-in view: for one arriving with a request, what it asks and one button, until they ask for more.
@@ -247,16 +270,27 @@ const host = (origin) => new URL(origin).host
 // A time as a person reads it, in their own zone: "3 June 2027 at 14:05 BST".
 const plainTime = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
 function signinView (joining) {
-  const on = request !== null && !full
+  const on = request !== null && !full && !joining // a joining passkey is shown its join, the request waiting till then
   $('signin').hidden = !on
   $('heading').hidden = on
   if (!on) return
+  // A passkey here now (made, found or joined): the offer to make one is gone. (Too old, a press is refused before
+  // the offer is shown.)
+  // Stryker disable next-line ConditionalExpression: equivalent but on a redraw with no passkey after a press found none
+  if (root !== null) $('signin-new').hidden = true
+  const old = tooOld()
+  // Joined, not yet among the roots with authority as the witness last said: a press would be refused, so none.
+  const unsettled = !old && isFor(known) && known.state !== null && !known.state.authority.includes(root.id)
+  $('signin-old').hidden = !old
+  $('signin-unsettled').hidden = !unsettled
+  $('signin-button').hidden = old || unsettled
+  for (const id of ['signin-back', 'signin-later']) { $(id).href = request.from; $(id).textContent = host(request.from) }
   for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
   const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
-  $('signin-title').textContent = `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
-  $('signin-what').textContent = root === null || joining ? 'You use your passkey for this page, or make one.' : ''
+  $('signin-title').textContent = old ? 'This request is too old to answer.' : `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
+  $('signin-what').textContent = root === null ? 'You use your passkey for this page.' : ''
   $('signin-button').textContent = 'Allow with your passkey'
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
@@ -555,11 +589,13 @@ async function signDelegation () {
   // The application that asked for this worker's key, and for a secret, is given it from the same assertion, if the
   // person leaves it ticked.
   const asked = request !== null && asks(request, r.delegations)
+  if (asked && tooOld()) { refuseOld(); return } // nothing is signed for it, and the app is not answered
   const secret = asked && request.sealTo !== undefined && $('give-secret').checked
   try {
     const s = await signed(r.covers, secret ? { prf: { eval: { first: secretInput(request.from) } } } : undefined)
     const a = s.assertion
     if (pending.delegation !== r || lapsed(r.delegations)) return // withdrawn while the passkey was asked
+    if (asked && tooOld()) { refuseOld(); return } // the request lapsed while the passkey was asked: kept, given nothing
     // Remembered for renewal: what was signed, with its lifetime, never the signature. Remembered first, and only
     // if the workers are still as they were reviewed: a worker is handed nothing if the change (which may retire
     // its agent's old key) was not saved.
@@ -634,7 +670,9 @@ async function proceed (before) {
 // signinView shows it only for an app request; a lost store hides it with the rest.
 const activeSignin = () => !$('signin').hidden
 $('signin-button').addEventListener('click', async () => {
+  // Stryker disable next-line ConditionalExpression: equivalent while the document stops clicks in hidden parts (below)
   if (!activeSignin()) return
+  if (tooOld()) { refuseOld(); return } // before any passkey is asked
   const before = told()
   $('error').textContent = ''
   $('signin-new').hidden = true
@@ -650,10 +688,14 @@ $('signin-button').addEventListener('click', async () => {
   await proceed(before)
 })
 $('signin-create').addEventListener('click', async () => {
+  // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent while the document stops clicks in hidden parts
   if (!activeSignin() || $('signin-new').hidden) return
   await create(false)
   await proceed(null)
 })
+// Already an identity on another device: this one joins it, and is shown its join until it has joined (signinView).
+// Pressed only where it is shown: a click on a hidden control stops at the document (below).
+$('signin-join').addEventListener('click', () => create(true))
 $('signin-more').addEventListener('click', () => { full = true; show() })
 
 // What a box shows, copied for the user to give to the worker: the same text, and nothing else.
@@ -801,7 +843,8 @@ async function cosign () {
       await submit(identity, 'membership', r.cosigned)
     }
     if (await keepRoot(r, ({ cosigned, ...rest }) => ({ ...rest, identity, joining: false, registered: true }))) {
-      $('status').textContent = 'Co-signed. The change settles once its contest window has passed.'
+      show() // an app's sign-in view, where it shows, says this itself, once
+      if ($('signin').hidden) $('status').textContent = 'This device is being added to your identity. It can sign in once that is final.'
     }
   } catch (e) { if (mine()) fail(e); return }
   notice()
