@@ -174,6 +174,7 @@ test('installed as a dependency, with its own dependencies beside it and not ins
     }
     assert.equal((await fetch(url + '/node_modules/@noble/hashes/package.json')).status, 404)
     assert.match(out, /witness keys, for relying parties to pin: \[\{"key":"[0-9a-f]{64}"/)
+    assert.match(out, /^contest window: 259200 s$/m, 'the window in force, the default here')
     // Asked to stop, it stops, with a passing status.
     child.kill('SIGTERM')
     assert.equal(await ended, 0)
