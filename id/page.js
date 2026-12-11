@@ -5,7 +5,7 @@
 // record and the credential id are kept in this browser only. The workers it authorised are remembered here too, so
 // that one assertion renews up to eight of them at once (decision 3).
 import { openStore } from './store.js'
-import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned } from './records.js'
+import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, maturesAt, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned, pendingChange, noticeOf } from './records.js'
 
 const $ = (id) => document.getElementById(id)
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content
@@ -17,6 +17,8 @@ const KEY = 'root'
 const WORKERS = 'workers'
 const WITNESS = meta('muid-witness')
 const WITNESS_KEYS = JSON.parse(meta('muid-witness-keys'))
+// The witness's contest window in seconds, as the deployment gives it, or null where it gives none (then no time).
+const CONTEST_WINDOW = /^[1-9][0-9]{0,8}$/.test(meta('muid-contest-window')) ? Number(meta('muid-contest-window')) : null
 // A value no one could have signed before: 32 random bytes, in hex.
 const freshValue = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) => x.toString(16).padStart(2, '0')).join('')
 // The code a recovery party's passkey signs to show it is held now (issue #247): fresh on each load and after each
@@ -251,6 +253,18 @@ function show () {
     $('notice-own').hidden = !own
     $('notice-incoming').hidden = own
   }
+  // R4: a change pending, said on every device of the identity but one it adds (told it is being added, by cosign).
+  const change = isFor(known) ? known.change : null
+  const shown = change !== null && !change.added.includes(root.id)
+  $('change-notice').hidden = !shown
+  if (shown) {
+    const said = noticeOf(change, CONTEST_WINDOW, Date.now())
+    $('change-what').textContent = said.what
+    $('change-when').textContent = said.when
+    $('change-who').hidden = change.recovery
+    $('change-own').hidden = change.recovery
+    $('change-recovery').hidden = !change.recovery
+  }
   $('cosign-pending').hidden = root?.cosigned === undefined
   signinView(joining)
   if (root !== null) {
@@ -390,7 +404,9 @@ async function ask (r, asked) {
   if (asked !== asking) return
   if (records !== null) answered.set(askedOf(r), records)
   noticed = s !== null && s.recovering !== null ? { root: r.id, identity: r.identity, state: s } : null
-  known = { root: r.id, identity: r.identity, state: s } // no answer is a state of null: nothing is known of this root
+  // R4: a change pending, for the notice. Records the state was read from are taken here too; none, nothing pending.
+  const change = s === null ? null : pendingChange(records, s, r.identity, rpId)
+  known = { root: r.id, identity: r.identity, state: s, change } // no answer is a state of null: nothing is known of this root
   unchecked = failed ? { root: r.id, identity: r.identity } : null
   show()
 }
@@ -1126,7 +1142,7 @@ if (REFUSAL === undefined) {
     // cleared it): whatever is open is withdrawn, and the page offers nothing more until it is loaded again.
     store = await openStore('muid', () => {
       withdraw()
-      for (const id of ['create', 'identity', 'authorise', 'renew', 'add-root', 'joining', 'pending', 'recovery-notice', 'notice-unchecked', 'recovery', 'party', 'signin', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
+      for (const id of ['create', 'identity', 'authorise', 'renew', 'add-root', 'joining', 'pending', 'recovery-notice', 'change-notice', 'notice-unchecked', 'recovery', 'party', 'signin', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
       REFUSAL = 'A newer version of this page has taken its storage, or the browser has cleared it: reload this page.'
       show()
     })

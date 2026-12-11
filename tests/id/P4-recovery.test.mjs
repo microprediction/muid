@@ -269,3 +269,58 @@ test("a membership's roots are read from the witness's records by its id: the fi
   }
   assert.throws(() => of(held, '0'.repeat(64)), { message: 'the witness holds no record of that membership' })
 })
+
+test('a pending change as the notice reads it: when it was anchored, the roots it adds and removes, and whether it is a recovery', () => {
+  const pending = (held) => records.pendingChange(held, current(held), IDENTITY, RP_ID)
+  assert.equal(pending(two()), null, 'settled: nothing pending')
+  assert.equal(pending(wf.withM2()), null, 'not yet anchored: nothing pending')
+  // A device added by the identity's passkeys, from the first membership (its root, the one it is named from).
+  const added = w.advance(wf.withM2(), BASE).held
+  assert.deepEqual(pending(added), { at: BASE, added: [wf.rootId('b')], removed: [], recovery: false })
+  // One removed, from a membership of two: its roots read from that membership's record.
+  const M3 = wf.mBody(3, ['b'], wf.mId(wf.M2))
+  const removed = w.advance(admit(admit(two(), 'membership', wf.signed('membership', M3, 'a')), 'membership', wf.signed('membership', M3, 'b')), T0 + 1).held
+  assert.deepEqual(pending(removed), { at: T0 + 1, added: [], removed: [wf.rootId('a')], recovery: false })
+  // A designation alone: neither.
+  const start = wf.start()
+  const d = designate({ identity: IDENTITY, state: current(start), parties: [P('g')], threshold: 1, window: DEFAULT_RECOVERY_WINDOW })
+  const designating = w.advance(admit(start, 'membership', rootSigned(d.payload, wf.rootId('a'), by('a', d.id))), BASE).held
+  assert.deepEqual(pending(designating), { at: BASE, added: [], removed: [], recovery: false })
+  // A recovery the witness said matured, anchored as it matured, waiting out its contest window: one.
+  const { held } = designatedBy(['g'], 1, MIN)
+  const state = current(held)
+  const R = { identity: IDENTITY, prev: state.membership, epoch: 3, roots: [wf.rootId('n')] }
+  const sealed = changeToSign(envelope.seal('membership', R).payload)
+  let h = admit(held, 'membership', partySigned(sealed.payload, P('g'), by('g', sealed.id)), wf.rootText('g'))
+  h = admit(admit(h, 'root', wf.rootText('n')), 'membership', rootSigned(sealed.payload, wf.rootId('n'), by('n', sealed.id)))
+  const matured = w.advance(w.advance(h, T0 + 5).held, T0 + 5 + MIN).held
+  assert.deepEqual(pending(matured), { at: T0 + 5 + MIN, added: [wf.rootId('n')], removed: [wf.rootId('a')], recovery: true })
+  // Records that are not what they claim are passed over: what is said is only of the pending record's own.
+  const noisy = { ...added, anchors: ['nonsense', ...added.anchors], matured: ['nonsense'], memberships: [42, ...added.memberships] }
+  assert.deepEqual(pending(noisy), { at: BASE, added: [wf.rootId('b')], removed: [], recovery: false })
+})
+
+test("the notice of a pending change: what it does, and when, in minutes within the hour and a day and time after", () => {
+  const notice = (c, window, now) => records.noticeOf({ at: 1_000_000, added: [], removed: [], recovery: false, ...c }, window, now)
+  const at = 1_000_000_000 // ms, the anchor's second
+  const a = ['x']
+  const r = ['y']
+  assert.deepEqual([notice({ added: a }, null, at).what, notice({ removed: r }, null, at).what, notice({ added: a, removed: r }, null, at).what,
+    notice({}, null, at).what, notice({ added: a, removed: r, recovery: true }, null, at).what],
+  ['A device is being added to your identity.', 'A device is being removed from your identity.', "Your identity's devices are being changed.",
+    'A change to your identity is under way.', 'A recovery of this identity is taking effect.'])
+  assert.equal(notice({ added: a }, null, at).when, '', 'no window given: no time')
+  assert.equal(notice({ added: a, at: undefined }, 300, at).when, '', 'no anchor read: no time')
+  // Within the hour: minutes, rounded up, never fewer than one (the witness's next pass may be a little after).
+  assert.equal(notice({ added: a }, 300, at).when, 'It can sign in in about 5 minutes.')
+  assert.equal(notice({ added: a }, 300, at + 241_000).when, 'It can sign in in about 1 minute.')
+  assert.equal(notice({ added: a }, 300, at + 600_000).when, 'It can sign in in about 1 minute.', 'past: at the next pass')
+  assert.equal(notice({ added: a }, 3600, at + 1).when, 'It can sign in in about 60 minutes.')
+  assert.equal(notice({ removed: r }, 300, at).when, 'It takes effect in about 5 minutes.')
+  assert.equal(notice({ added: a, recovery: true }, 300, at).when, 'It takes effect in about 5 minutes.')
+  // An hour or more: the day and the time, in the page's zone, and no "about" days besides.
+  assert.match(notice({ added: a }, 3600, at).when, /^It can sign in from [A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2}\.$/)
+  assert.match(notice({ added: a }, 259_200, at).when, /^It can sign in from [A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2}\.$/)
+  assert.match(notice({}, 259_200, at).when, /^It takes effect on [A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2}\.$/)
+  assert.equal(notice({ added: a }, 259_200, at).when.includes(new Date((1_000_000 + 259_200) * 1000).toLocaleString('en-GB', { weekday: 'long' })), true)
+})
