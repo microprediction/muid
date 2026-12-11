@@ -171,6 +171,8 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
   const url = `http://${config.host.includes(':') ? `[${config.host}]` : config.host}:${server.address().port}`
   log(`muid id origin ${config.origin} (rp ID ${config.rpId}) listening at ${url}`)
   log(`witness keys, for relying parties to pin: ${JSON.stringify(witnessKeys)}`)
+  // Said, as nothing served says it: how long a change waits, anchored, before it settles (R4).
+  log(`contest window: ${config.contestWindow} s`)
   if (config.logUrl === undefined) log('no MUID_LOG_URL: the transparency log is in memory and ends with this process')
   return {
     url,
