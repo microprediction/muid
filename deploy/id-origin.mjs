@@ -121,6 +121,7 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
     .replace('<meta name="muid-origin" content="">', `<meta name="muid-origin" content="${attribute(config.origin)}">`)
     .replace('<meta name="muid-witness-keys" content="[]">', `<meta name="muid-witness-keys" content="${attribute(JSON.stringify(witnessKeys))}">`)
     .replace('<meta name="muid-apps" content="{}">', `<meta name="muid-apps" content="${attribute(JSON.stringify(config.apps ?? {}))}">`)
+    .replace('<meta name="muid-contest-window" content="">', `<meta name="muid-contest-window" content="${config.contestWindow}">`)
   if (!page.includes(`content="${attribute(config.origin)}"`) || !page.includes(attribute(key))) throw new Error('id/index.html has no place for its configuration')
   // no-transform: a proxy in front must pass the page as it is (one that adds a script changes what the page's own
   // policy was written for, and is refused by it).

@@ -18,7 +18,7 @@ async function toWitness (svc, req, res, path) {
   res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'text/plain' }).end(Buffer.from(await r.arrayBuffer()))
 }
 
-export function serve ({ witness, witnessKeys = [], apps } = {}) {
+export function serve ({ witness, witnessKeys = [], apps, contestWindow } = {}) {
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
     // Under mutation testing, the coverage a page sends as it leaves (tests/id/mutant.mjs).
@@ -39,6 +39,7 @@ export function serve ({ witness, witnessKeys = [], apps } = {}) {
         body = body.toString('utf8').replace('<meta name="muid-witness-keys" content="[]">',
           `<meta name="muid-witness-keys" content="${JSON.stringify(witnessKeys).replaceAll('"', '&quot;')}">`)
           .replace('<meta name="muid-rp-id" content="">', '<meta name="muid-rp-id" content="localhost">')
+          .replace('<meta name="muid-contest-window" content="">', contestWindow === undefined ? '$&' : `<meta name="muid-contest-window" content="${contestWindow}">`)
           .replace('<meta name="muid-apps" content="{}">', apps === undefined ? '$&' : apps === null ? '' : `<meta name="muid-apps" content="${apps.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`)
           .replace('<meta name="muid-origin" content="">', `<meta name="muid-origin" content="http://localhost:${server.address().port}">`)
       }

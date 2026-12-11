@@ -12,6 +12,7 @@
 <meta name="muid-witness" content="/witness/">
 <meta name="muid-witness-keys" content="[]">
 <meta name="muid-apps" content="{}">
+<meta name="muid-contest-window" content="">
 <link rel="stylesheet" href="page.css">
 <script type="importmap">{"imports":{"@noble/hashes/":"/node_modules/@noble/hashes/","@noble/curves/":"/node_modules/@noble/curves/"}}</script>
 <script type="module" src="page.js"></script>
@@ -107,6 +108,16 @@
       <button id="notice-cancel" type="button">Cancel the recovery with your passkey</button>
     </div>
     <p id="notice-incoming" hidden>This passkey is the one it makes the identity's. Until then it can do nothing here, and any passkey the identity has now can cancel it.</p>
+  </section>
+  <section id="change-notice" hidden>
+    <h2 id="change-what"></h2>
+    <p id="change-when"></p>
+    <p id="change-who">If this wasn't you, someone else can use your passkey.</p>
+    <details>
+      <summary>What you can do</summary>
+      <p id="change-own">This page can't stop it yet. Until it takes effect, no device it adds can sign in for your identity. Only someone using enough of your identity's passkeys could have started it.</p>
+      <p id="change-recovery" hidden>Your recovery parties asked for it, and it was not cancelled in time: it can no longer be cancelled.</p>
+    </details>
   </section>
   <p id="notice-unchecked" hidden>The witness could not be asked whether a recovery of this identity is under way. <button id="notice-retry" type="button">Ask again</button></p>
   <section id="identity" hidden>

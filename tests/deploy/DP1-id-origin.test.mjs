@@ -60,11 +60,12 @@ test('the page is served with its configuration, with what it imports, unframeab
     assert.deepEqual([meta(html, 'muid-rp-id'), meta(html, 'muid-origin'), meta(html, 'muid-witness')], ['localhost', 'http://localhost:8080', '/witness/'])
     assert.deepEqual(JSON.parse(meta(html, 'muid-witness-keys')), s.witnessKeys)
     assert.deepEqual(JSON.parse(meta(html, 'muid-apps')), {})
+    assert.equal(meta(html, 'muid-contest-window'), '259200', 'the contest window, for the notice of a pending change')
     assert.equal(s.witnessKeys.length, 1)
     assert.match(s.witnessKeys[0].key, /^[0-9a-f]{64}$/)
     assert.equal(await (await fetch(s.url + '/id/index.html')).text(), html)
     // The page's own Content-Security-Policy is the file's, untouched but for the three meta tags.
-    assert.equal(html.replace(/<meta name="muid-(rp-id|origin|witness-keys|apps)" content="[^"]*">/g, ''), readFileSync(new URL('../../id/index.html', import.meta.url), 'utf8').replace(/<meta name="muid-(rp-id|origin|witness-keys|apps)" content="[^"]*">/g, ''))
+    assert.equal(html.replace(/<meta name="muid-(rp-id|origin|witness-keys|apps|contest-window)" content="[^"]*">/g, ''), readFileSync(new URL('../../id/index.html', import.meta.url), 'utf8').replace(/<meta name="muid-(rp-id|origin|witness-keys|apps|contest-window)" content="[^"]*">/g, ''))
     for (const [path, type] of [['/id/page.js', 'text/javascript'], ['/id/page.css', 'text/css'], ['/src/verifier.js', 'text/javascript'], ['/node_modules/@noble/curves/ed25519.js', 'text/javascript']]) {
       const r = await fetch(s.url + path)
       assert.deepEqual([r.status, r.headers.get('content-type')], [200, type], path)
@@ -175,6 +176,7 @@ test('installed as a dependency, with its own dependencies beside it and not ins
     assert.equal((await fetch(url + '/node_modules/@noble/hashes/package.json')).status, 404)
     assert.match(out, /witness keys, for relying parties to pin: \[\{"key":"[0-9a-f]{64}"/)
     assert.match(out, /^contest window: 259200 s$/m, 'the window in force, the default here')
+    assert.match(await (await fetch(url + '/id/')).text(), /<meta name="muid-contest-window" content="259200">/, 'and given to the page')
     // Asked to stop, it stops, with a passing status.
     child.kill('SIGTERM')
     assert.equal(await ended, 0)

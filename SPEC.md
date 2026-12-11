@@ -963,7 +963,10 @@ creates its passkey and shows its root record; a device of the identity reads th
 witness's records by the core's `membershipState`, shows the root it adds and the new epoch (I4), signs the change
 (R1) and submits it with the new root record; the new device shows the change, co-signs it and submits it. The
 witness anchors it, and it settles once its contest window has passed; until then the new root has no authority
-(R6), and the page says so. Delegations name the current membership. The page renews workers in batches (decision
+(R6), and the page says so. Every other device of the identity is told of a pending change when it opens the page:
+what it does (a device added or removed, a recovery taking effect, or another change) and when it takes effect, from
+the anchor's `at` and the contest window the deployment writes into the page (`muid-contest-window`). The page has
+no control to stop it yet. Delegations name the current membership. The page renews workers in batches (decision
 3): it remembers, in this browser, what it signed for each worker it authorised — the agent's name, key, audience,
 scopes and lifetime, never a signature — lists them, each ticked until the user unticks or forgets it, builds the
 ticked ones' delegations again from now under the current membership, shows every one (I4), and signs 1 to 8 of them

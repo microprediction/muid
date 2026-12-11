@@ -61,7 +61,7 @@ let shared
 async function open ({ init, closed = false, apps } = {}) {
   const holder = {}
   const keys = [{ key: WITNESS, nbf: 0, exp: 4_000_000_000 }]
-  const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys, apps })
+  const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys, apps, contestWindow: 60 })
   let offset = 0
   const clock = () => Math.floor(Date.now() / 1000) + offset
   const w = witness({ rpId: 'localhost', origin: site.origin, witnessKeys: keys, key: WITNESS, sign: (b) => hex(ed25519.sign(b, W)),
@@ -998,8 +998,20 @@ test('new here, or one on another device: the page asks before any passkey is ma
     await b.page.waitForSelector('#signin-old:not([hidden])')
     assert.deepEqual([await b.page.isHidden('#signin-unsettled'), await b.page.isHidden('#signin-button')], [true, true])
     await b.page.evaluate((at) => history.replaceState({ requestRead: { state: 'S-2', at } }, ''), Date.now())
+    // Every other device of the identity is told, at open, with when it takes effect; the one it adds is not.
+    await t.page.reload()
+    await t.page.waitForSelector('#change-notice:not([hidden])')
+    assert.deepEqual(await Promise.all(['#change-what', '#change-when', '#change-who'].map((x) => t.page.textContent(x))),
+      ['A device is being added to your identity.', 'It can sign in in about 1 minute.', "If this wasn't you, someone else can use your passkey."])
+    // What can be done, in a closed Details: what is true of a change by passkeys, not of a recovery's.
+    assert.deepEqual(await t.page.evaluate(() => ['change-own', 'change-recovery'].map((x) => document.getElementById(x).hidden)), [false, true])
+    assert.equal(await b.page.isHidden('#change-notice'), true, 'not the device it adds')
     t.advance(61)
     assert.equal((await t.svc.tick()).length, 1)
+    await t.page.reload()
+    await t.page.waitForSelector('#identity:not([hidden])')
+    await idle(t.page)
+    assert.equal(await t.page.isHidden('#change-notice'), true, 'settled: nothing pending')
     // Final: the request, read minutes ago in this tab, is answered on a press.
     await b.page.reload()
     await b.page.waitForSelector('#signin-button:not([hidden])')
