@@ -298,6 +298,8 @@ test('a pending change as the notice reads it: when it was anchored, the roots i
   // Records that are not what they claim are passed over: what is said is only of the pending record's own.
   const noisy = { ...added, anchors: ['nonsense', ...added.anchors], matured: ['nonsense'], memberships: [42, ...added.memberships] }
   assert.deepEqual(pending(noisy), { at: BASE, added: [wf.rootId('b')], removed: [], recovery: false })
+  // A list the witness did not send is read as empty: no anchor time, and no recovery.
+  assert.deepEqual(records.pendingChange({ ...added, anchors: undefined, matured: 'x' }, current(added), IDENTITY, RP_ID), { at: undefined, added: [wf.rootId('b')], removed: [], recovery: false })
 })
 
 test("the notice of a pending change: what it does, and when, in minutes within the hour and a day and time after", () => {
