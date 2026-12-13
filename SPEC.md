@@ -966,7 +966,8 @@ witness anchors it, and it settles once its contest window has passed; until the
 (R6), and the page says so. Every other device of the identity is told of a pending change when it opens the page:
 what it does (a device added or removed, a recovery taking effect, or another change) and when it takes effect, from
 the anchor's `at` and the contest window the deployment writes into the page (`muid-contest-window`). The page has
-no control to stop it yet. Delegations name the current membership. The page renews workers in batches (decision
+no control to stop it yet. The notice's reading and wording are the package's `./notice` (`pendingChange`,
+`noticeOf`), so another page that shows it says the same. Delegations name the current membership. The page renews workers in batches (decision
 3): it remembers, in this browser, what it signed for each worker it authorised — the agent's name, key, audience,
 scopes and lifetime, never a signature — lists them, each ticked until the user unticks or forgets it, builds the
 ticked ones' delegations again from now under the current membership, shows every one (I4), and signs 1 to 8 of them

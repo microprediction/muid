@@ -18,6 +18,7 @@
     "./root": "./src/root.js",
     "./delegation": "./src/delegation.js",
     "./membership": "./src/membership.js",
+    "./notice": "./id/notice.js",
     "./ed25519": "./src/ed25519.js",
     "./adapter": "./adapter/relying-party.js",
     "./adapter/stores": "./adapter/stores.js",
@@ -55,6 +56,7 @@
     "adapter",
     "worker",
     "witness",
-    "testing"
+    "testing",
+    "id/notice.js"
   ]
 }

@@ -49,7 +49,7 @@ jobs:
       # about five), and a file whose tests have ended exits though a browser is left open.
       - name: Tests with full coverage of the core
         run: >-
-          node --test --test-timeout=600000 --test-force-exit --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='adapter/**' --test-coverage-include='witness/**' --test-coverage-include='id/records.js' --test-coverage-include='demo/**'
+          node --test --test-timeout=600000 --test-force-exit --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='adapter/**' --test-coverage-include='witness/**' --test-coverage-include='id/records.js' --test-coverage-include='id/notice.js' --test-coverage-include='demo/**'
           --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100
           "tests/!(meta)/*.test.mjs"
 
