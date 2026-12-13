@@ -1076,8 +1076,8 @@ What `WitnessOutbox.tla` assumes of the store is tested of the SQLite one, with 
   of `service.js` (four added). Not shown: that anything is ever logged, or anything about `witness.js`'s
   decisions.
 - The id twins' time limit is two hours: 81 took over an hour on a loaded machine. In CI a runner takes them one at
-  a time, and 111 did not finish in two hours (run 43147178257, cut off): the nightly job runs them, and the witness
-  twins, as four parts side by side (`MUID_TWIN_SHARD=k/n`, `tests/meta/shard.mjs`: every n-th twin from the k-th,
+  a time, and 111 did not finish in two hours (run 43147178257, cut off): the nightly jobs run them in nine parts
+  side by side, and the witness twins in six (`MUID_TWIN_SHARD=k/n`, `tests/meta/shard.mjs`: every n-th twin from the k-th,
   and the control in each part). Without it, as on a developer's machine, all run.
 - The membership twins' time limit is 30 minutes: they take 6 to 9 in CI, and at 10 one run was cut off.
 - The witness twins' time limit is 90 minutes, and they run on half the cores (their suite starts no browser):
