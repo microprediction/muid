@@ -20,12 +20,14 @@ test('the test job runs every suite outside tests/meta/, and the twins job every
   const main = globSync('tests/!(meta)/*.test.mjs', { cwd: ROOT })
   const meta = readdirSync(ROOT + 'tests/meta').filter((f) => f.endsWith('.test.mjs'))
   assert.equal(main.length + meta.length, all.length)
-  const twins = [job('twins'), job('twins-nightly')]
+  const twins = [job('twins'), job('twins-nightly'), job('twins-nightly-id')]
   const listed = twins.flatMap((j) => [...j.matchAll(/tests\/meta\/([\w-]+\.test\.mjs)/g)].map((m) => m[1])).sort()
   assert.deepEqual(listed, [...meta].sort(), 'each harness in one twins matrix exactly once')
   for (const j of twins) assert.match(j, /node --test --test-concurrency=1 \$\{\{ matrix\.suite \}\}/)
   assert.doesNotMatch(job('twins'), /\n {4}if:/, 'the every-run twins run on every event')
-  assert.match(job('twins-nightly'), /\n {4}if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\n/)
+  for (const n of ['twins-nightly', 'twins-nightly-id']) {
+    assert.match(job(n), /\n {4}if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\n/)
+  }
   assert.ok(meta.length >= 11)
 })
 

@@ -106,7 +106,8 @@ jobs:
       - name: Broken twins (each must make its suite fail)
         run: node --test --test-concurrency=1 ${{ matrix.suite }}
 
-  # Nightly and on demand: the slow harnesses, a job each.
+  # Nightly and on demand: the slow harnesses, each in parts side by side (MUID_TWIN_SHARD, tests/meta/shard.mjs).
+  # The witness twins in six parts: 9 to 18 minutes each.
   twins-nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -115,10 +116,33 @@ jobs:
       fail-fast: false
       matrix:
         suite:
-          - tests/meta/id-twins.test.mjs
           - tests/meta/witness-twins.test.mjs
-        # Each harness in six parts side by side: one runner did not finish a quarter of the id twins inside two hours.
         shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Install (no install scripts)
+        run: npm ci --ignore-scripts
+      - name: Broken twins (each must make its suite fail)
+        env:
+          MUID_TWIN_SHARD: ${{ matrix.shard }}
+        run: node --test --test-concurrency=1 ${{ matrix.suite }}
+
+  # The id twins in nine parts: in six (538 minutes in all), the slowest part took 109 of its 120.
+  twins-nightly-id:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120 # the twins' own limits are within it; a hang fails the job instead of holding it for six hours
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - tests/meta/id-twins.test.mjs
+        shard: [1/9, 2/9, 3/9, 4/9, 5/9, 6/9, 7/9, 8/9, 9/9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
