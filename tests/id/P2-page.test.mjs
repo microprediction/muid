@@ -2941,7 +2941,9 @@ test('a recovery under notice is shown on load with when it takes effect; one pr
     await t.page.waitForSelector('#recovery-notice:not([hidden])')
     assert.equal(await t.page.textContent('#notice-record'), R.id)
     assert.equal(await t.page.textContent('#notice-at'), iso(noticed.recovering.at))
-    assert.equal(await t.page.textContent('#notice-matures'), iso(noticed.recovering.at + WAIT_S))
+    assert.equal(await t.page.textContent('#notice-what'), 'A recovery of this identity is under way.')
+    assert.equal(await t.page.textContent('#notice-when'), await t.page.evaluate((end) => 'Unless it is cancelled, it takes effect on ' +
+      new Date(end * 1000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.', noticed.recovering.at + WAIT_S))
     // A recovery need not replace a passkey (it may only end the designation, scenario 82): the owner is not told it
     // does. And where parties are designated, that a party who signs one is known from then on (SPEC R11(h)).
     assert.match(await t.page.textContent('#recovery-notice'), /for a change to this identity, which may replace its passkeys/)

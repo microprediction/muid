@@ -5,10 +5,8 @@
 import { open } from '../src/envelope.js'
 import { checkRoot, identityOf } from '../src/root.js'
 
-// What the notice of a pending change says (SPEC §8): what it does, and when it takes effect in a person's terms,
-// from `window` (the witness's contest window, seconds, or null where the page is given none: then no time) and `now`
-// (ms): within the hour, in minutes; later, the day and time. The witness settles at its first pass after the window,
-// so "about".
+// What the notice of a pending change says (SPEC §8): what it does, and when it takes effect (inTime), from `window`
+// (the witness's contest window, seconds, or null where the page is given none: then no time) and `now` (ms).
 export function noticeOf ({ at, added, removed, recovery }, window, now) {
   const what = recovery ? 'A recovery of this identity is taking effect.'
     : added.length > 0 && removed.length === 0 ? 'A device is being added to your identity.'
@@ -16,13 +14,27 @@ export function noticeOf ({ at, added, removed, recovery }, window, now) {
         : added.length > 0 ? "Your identity's devices are being changed." : 'A change to your identity is under way.'
   if (window === null || at === undefined) return { what, when: '' }
   const signs = what === 'A device is being added to your identity.' // what an added device waits for is to sign in
-  const left = at + window - now / 1000
+  return { what, when: inTime(at + window, now, signs ? ['It can sign in in about', 'It can sign in from'] : ['It takes effect in about', 'It takes effect on']) }
+}
+
+// What the notice of a recovery under notice says (R11), for `state` as membershipState gives it: that it is under
+// way, and when it takes effect unless a root the identity has now cancels it (its notice period, the designation's
+// window, from the witness's notice); null when there is none. Once it matures it is a pending change (noticeOf).
+export function recoveryNoticeOf (state, now) {
+  if (state.recovering === null) return null
+  return { what: 'A recovery of this identity is under way.',
+    when: inTime(state.recovering.at + state.recovery.window, now, ['Unless it is cancelled, it takes effect in about', 'Unless it is cancelled, it takes effect on']) }
+}
+
+// `end` (seconds) in a person's terms from `now` (ms): within the hour, in minutes, rounded up and never fewer than
+// one (the witness acts at its first pass after, so "about"); later, the day and time, in the page's zone.
+function inTime (end, now, [soon, later]) {
+  const left = end - now / 1000
   if (left < 3600) {
     const m = Math.max(1, Math.ceil(left / 60))
-    return { what, when: `${signs ? 'It can sign in' : 'It takes effect'} in about ${m} minute${m === 1 ? '' : 's'}.` }
+    return `${soon} ${m} minute${m === 1 ? '' : 's'}.`
   }
-  const day = new Date((at + window) * 1000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
-  return { what, when: `${signs ? 'It can sign in from' : 'It takes effect on'} ${day}.` }
+  return `${later} ${new Date(end * 1000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
 }
 
 // The change pending in `state` (R4), from the records the witness holds for `identity`: when the witness anchored it

@@ -22,7 +22,7 @@ const SURFACE = {
   // memberships, its designation and a recovery under notice, the witness's statements checked under its keys.
   './membership': ['MAX_RECORDS', 'MAX_RECOVERY_WINDOW', 'MAX_REVOKED', 'MIN_RECOVERY_WINDOW', 'authorityAt', 'headOf', 'isMembership', 'membershipState', 'recoveryCommitment'],
   // The notice of a pending change (SPEC §8), one wording for the id page and any other page that shows it.
-  './notice': ['noticeOf', 'pendingChange', 'rootsOf'],
+  './notice': ['noticeOf', 'pendingChange', 'recoveryNoticeOf', 'rootsOf'],
   './ed25519': ['checkEd25519', 'checkEd25519Key'],
   './adapter': ['relyingParty'],
   './adapter/stores': ['memoryStore', 'sqliteStore'],
