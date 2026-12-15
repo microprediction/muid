@@ -25,9 +25,9 @@ const meta = (html, name) => new RegExp(`<meta name="${name}" content="([^"]*)">
 
 test('the configuration: an origin and a data directory are required, and every value is checked', () => {
   assert.deepEqual(configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d' }),
-    { origin: 'https://id.example.org', rpId: 'id.example.org', data: '/d', port: 8080, host: '127.0.0.1', logUrl: undefined, contestWindow: 259_200, tick: 60, apps: {} })
+    { origin: 'https://id.example.org', rpId: 'id.example.org', data: '/d', port: 8080, host: '127.0.0.1', logUrl: undefined, contestWindow: 259_200, tick: 60, apps: {}, firstParty: [] })
   assert.deepEqual(configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d', MUID_RP_ID: 'example.org', MUID_PORT: '9000', MUID_HOST: '::1', MUID_LOG_URL: 'http://127.0.0.1:2025/', MUID_CONTEST_WINDOW: '60', MUID_TICK: '5', MUID_APPS: '{"notes":"Notes (notes.example.org)"}' }),
-    { origin: 'https://id.example.org', rpId: 'example.org', data: '/d', port: 9000, host: '::1', logUrl: 'http://127.0.0.1:2025/', contestWindow: 60, tick: 5, apps: { notes: 'Notes (notes.example.org)' } })
+    { origin: 'https://id.example.org', rpId: 'example.org', data: '/d', port: 9000, host: '::1', logUrl: 'http://127.0.0.1:2025/', contestWindow: 60, tick: 5, apps: { notes: 'Notes (notes.example.org)' }, firstParty: [] })
   assert.equal(configuration({ MUID_ORIGIN: 'http://localhost:8080', MUID_DATA: '/d' }).rpId, 'localhost')
   const refused = (env, message) => assert.throws(() => configuration({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: '/d', ...env }), { message }, JSON.stringify(env))
   refused({ MUID_ORIGIN: undefined }, 'MUID_ORIGIN is required')
