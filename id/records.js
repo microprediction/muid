@@ -16,6 +16,7 @@ const ASSERT_PREFIX = 'muid/v1/assert\n'
 const SCOPE = /^[a-z][a-z0-9_.:-]{0,63}$/
 export const MAX_LIFETIME = 15_552_000 // 180 days: a named worker's longest delegation (decision 3, Peter 2026-12-02)
 export const SIGNIN_DAYS = 7 // an application's sign-in request asks for at most this; a worker request for 180
+export const FIRST_PARTY_DAYS = 30 // a first-party entry's sign-in, at most: the witness's longest sign-in (decision 4, 2026-12-14)
 const ID = /^[0-9a-f]{64}$/
 
 // What the page kept in storage, read back as untrusted (anything on this origin may have written it): a root of its
@@ -129,7 +130,36 @@ const short = (x) => typeof x === 'string' && x.length >= 1 && x.length <= 64
 const audience = (x) => typeof x === 'string' && x.length <= 2048
 // A request names one audience, `aud`, or several, `auds`: 1 to MAX_BATCH, each once, for one assertion to sign.
 const audiences = (x) => Array.isArray(x) && x.length >= 1 && x.length <= MAX_BATCH && x.every(audience) && new Set(x).size === x.length
-export function readRequest (fragment) {
+// A return address as the browser would go to it, and nothing a reader could mistake: https (http at localhost
+// alone), no name or password, no fragment of its own.
+function returnAddress (text) {
+  if (typeof text !== 'string' || text.length > 2048 || !URL.canParse(text)) return false
+  const to = new URL(text)
+  return to.href === text && (to.protocol === 'https:' || (to.protocol === 'http:' && to.hostname === 'localhost')) &&
+    to.username === '' && to.password === '' && !text.includes('#')
+}
+const FIRST_PARTY_KEYS = 'agent,auds,days,returns,scopes'
+const MAX_FIRST_PARTY = 8
+const list = (x, max, each) => Array.isArray(x) && x.length >= 1 && x.length <= max && x.every(each) && new Set(x).size === x.length
+// The deployment's first-party apps (its muid-first-party setting, never a request's): a JSON array of at most 8
+// entries, each { agent, auds, scopes, days, returns }. A sign-in request that is exactly one of them, for one of its
+// audiences, at its days, to one of its return addresses, and with a key to seal the app's secret to, is answered
+// without the consent view (`firstParty: true`), for up to FIRST_PARTY_DAYS. Anything else is refused.
+export function firstPartyList (text) {
+  const refused = new Error('the first-party list must be a JSON array of { agent, auds, scopes, days, returns }')
+  let x
+  try { x = JSON.parse(text) } catch { throw refused }
+  if (!Array.isArray(x) || x.length > MAX_FIRST_PARTY || !x.every((e) => e !== null && typeof e === 'object' && !Array.isArray(e) &&
+    Object.keys(e).sort().join() === FIRST_PARTY_KEYS && short(e.agent) && list(e.auds, MAX_BATCH, isCanonicalOrigin) &&
+    list(e.scopes, 16, short) && Number.isSafeInteger(e.days) && e.days >= 1 && e.days <= FIRST_PARTY_DAYS &&
+    list(e.returns, MAX_FIRST_PARTY, returnAddress))) throw refused
+  return x.map((e) => ({ agent: e.agent, auds: [...e.auds], scopes: [...e.scopes], days: e.days, returns: [...e.returns] }))
+}
+// The entry a request read as sent is exactly, if any.
+const entryOf = (r, firstParty) => firstParty.find((e) => e.agent === r.agent && e.auds.includes(r.aud) && e.days === r.days &&
+  e.returns.includes(r.return) && Array.isArray(r.scopes) && r.scopes.length === e.scopes.length && new Set(r.scopes).size === r.scopes.length &&
+  r.scopes.every((s) => e.scopes.includes(s)))
+export function readRequest (fragment, firstParty = []) {
   if (typeof fragment !== 'string' || !fragment.startsWith(REQUEST)) return null
   const refused = new Error('that request is not one this page can read')
   let r, to
@@ -144,15 +174,13 @@ export function readRequest (fragment) {
   const worker = Object.hasOwn(r, 'worker')
   if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused
   const keys = Object.keys(r).filter((k) => k !== 'worker').sort().join().replace(',auds,', ',aud,') // `auds` sorts where `aud` does
+  const entry = keys === SECRET_KEYS && !many ? entryOf(r, firstParty) : undefined
   if ((keys !== REQUEST_KEYS && keys !== SECRET_KEYS) || (many ? !audiences(r.auds) : !audience(r.aud)) || (keys === SECRET_KEYS && sealKey(r.seal_to) === undefined) || r.v !== 1 || !short(r.agent) || typeof r.subject !== 'string' || !ID.test(r.subject) ||
     !Array.isArray(r.scopes) || r.scopes.length < 1 || r.scopes.length > 16 || !r.scopes.every(short) ||
-    !Number.isSafeInteger(r.days) || r.days < 1 || r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS) || typeof r.state !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(r.state) ||
-    // The return address as the browser would go to it, and nothing a reader could mistake: https (http at localhost
-    // alone), no name or password, no fragment of its own.
-    r.return.length > 2048 || to.href !== r.return || (to.protocol !== 'https:' && !(to.protocol === 'http:' && to.hostname === 'localhost')) ||
-    to.username !== '' || to.password !== '' || r.return.includes('#')) throw refused
+    !Number.isSafeInteger(r.days) || r.days < 1 || r.days > (worker ? MAX_LIFETIME / 86_400 : entry !== undefined ? FIRST_PARTY_DAYS : SIGNIN_DAYS) || typeof r.state !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(r.state) ||
+    !returnAddress(r.return)) throw refused
   const read = { agent: r.agent, subject: r.subject, ...(many ? { auds: [...r.auds] } : { aud: r.aud }), scopes: [...r.scopes], days: r.days, return: r.return, state: r.state, from: to.origin }
-  return keys === SECRET_KEYS ? { ...read, sealTo: r.seal_to } : worker ? { ...read, worker: true } : read
+  return keys === SECRET_KEYS ? { ...read, sealTo: r.seal_to, ...(entry !== undefined ? { firstParty: true } : {}) } : worker ? { ...read, worker: true } : read
 }
 // Whether delegations signed are what a request asked: its worker's key, and for a worker request no more than it
 // named: its agent, its audiences in its order, scopes among its own, and a lifetime within its days. The page answers

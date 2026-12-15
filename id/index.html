@@ -12,6 +12,7 @@
 <meta name="muid-witness" content="/witness/">
 <meta name="muid-witness-keys" content="[]">
 <meta name="muid-apps" content="{}">
+<meta name="muid-first-party" content="[]">
 <meta name="muid-contest-window" content="">
 <link rel="stylesheet" href="page.css">
 <script type="importmap">{"imports":{"@noble/hashes/":"/node_modules/@noble/hashes/","@noble/curves/":"/node_modules/@noble/curves/"}}</script>
@@ -25,14 +26,14 @@
     <p id="signin-what"></p>
     <p id="secret-ask" hidden><label><input id="give-secret" type="checkbox" checked> Also give <span id="secret-host"></span> a key, made by your passkey, to lock your data there.</label></p>
     <button id="signin-button" class="big" type="button"></button>
-    <p id="signin-old" hidden>Go back to <a id="signin-back"></a> and sign in again.</p>
-    <p id="signin-unsettled" hidden>This device is being added to your identity. Once that is final, go back to <a id="signin-later"></a> and sign in again.</p>
+    <p id="signin-old" hidden>Go back to <a id="signin-back"></a> and try again.</p>
+    <p id="signin-unsettled" hidden>Not ready on this computer yet. Go back to <a id="signin-later"></a> and try again later.</p>
     <div id="signin-new" hidden>
-      <p>No passkey on this device?</p>
-      <p><button id="signin-create" class="big" type="button">New here: create your identity</button></p>
-      <p><button id="signin-join" class="big" type="button">Add this device to my identity on another device</button></p>
+      <p>Not set up on this computer yet.</p>
+      <p><button id="signin-create" class="big" type="button">Start</button></p>
+      <p><button id="signin-join" class="link" type="button">I've used it on another computer</button></p>
     </div>
-    <details>
+    <details id="signin-details">
       <summary>Exactly what your passkey signs</summary>
       <dl>
         <dt>Agent</dt><dd id="signin-agent"></dd>

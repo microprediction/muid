@@ -440,6 +440,46 @@ test('a worker request: up to 180 days, never with a secret; answered only when 
   assert.equal(asks(si, [d({ subject: 'ab'.repeat(32) })]), false)
 })
 
+test('a first-party request: exactly an entry of the deployment\'s list, with a key for its secret; up to its 30 days, without the consent view', () => {
+  const { readRequest, firstPartyList, FIRST_PARTY_DAYS, SIGNIN_DAYS } = records
+  assert.equal(FIRST_PARTY_DAYS, 30)
+  const fragment = (r) => '#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+  const refused = { message: 'that request is not one this page can read' }
+  const E = { agent: 'drive', auds: ['https://n1.example', 'https://n2.example'], scopes: ['drive.save', 'drive.log'], days: 30, returns: ['https://drive.example/', 'https://drive.example/?frame'] }
+  const list = firstPartyList(JSON.stringify([E]))
+  assert.deepEqual(list, [E])
+  const sealTo = Buffer.from(p256.getPublicKey(p256.utils.randomSecretKey(), false)).toString('base64url')
+  const R = { v: 1, agent: 'drive', subject: SUBJECT, aud: 'https://n2.example', scopes: ['drive.log', 'drive.save'], days: 30, return: 'https://drive.example/?frame', state: 's1', seal_to: sealTo }
+  const { v, seal_to: _, ...read } = R
+  assert.deepEqual(readRequest(fragment(R), list), { ...read, sealTo, from: 'https://drive.example', firstParty: true }, 'its scopes in any order')
+  assert.equal(readRequest(fragment({ ...R, return: 'https://drive.example/' }), list).firstParty, true)
+  assert.equal(readRequest(fragment({ ...R, days: 7 }), list).firstParty, undefined, 'at other days, a third party')
+  // Any other request is read as a third party's, so one for more than 7 days is refused.
+  for (const bad of [{ ...R, agent: 'other' }, { ...R, aud: 'https://n3.example' }, { ...R, scopes: ['drive.save'] }, { ...R, scopes: ['drive.save', 'drive.save'] },
+    { ...R, scopes: ['drive.save', 'drive.other'] }, { ...R, return: 'https://drive.example/?other' }, { ...R, seal_to: undefined },
+    { ...R, aud: undefined, auds: ['https://n1.example'] }, { ...R, days: 31 }]) {
+    assert.throws(() => readRequest(fragment(bad), list), refused, JSON.stringify(bad).slice(0, 160))
+  }
+  assert.throws(() => readRequest(fragment(R)), refused, 'with no list, nothing is first-party')
+  assert.equal(readRequest(fragment({ ...R, days: SIGNIN_DAYS })).firstParty, undefined)
+  // The list: an array of at most 8 entries, each of exactly its form.
+  assert.deepEqual(firstPartyList('[]'), [])
+  assert.equal(firstPartyList(JSON.stringify(Array(8).fill(E))).length, 8)
+  const longest = { ...E, auds: Array.from({ length: 8 }, (_, i) => `https://n${i}.example`), scopes: Array.from({ length: 16 }, (_, i) => `s${i}`), days: 1, returns: Array.from({ length: 8 }, (_, i) => `https://drive.example/${i}`) }
+  assert.deepEqual(firstPartyList(JSON.stringify([longest])), [longest])
+  assert.equal(firstPartyList(JSON.stringify([{ ...E, returns: ['http://localhost:8081/'] }]))[0].returns[0], 'http://localhost:8081/')
+  const bad = { message: 'the first-party list must be a JSON array of { agent, auds, scopes, days, returns }' }
+  for (const x of ['', 'x', '{}', 'null', '[null]', '[[]]', '[1]', JSON.stringify(Array(9).fill(E)), JSON.stringify([{ ...E, extra: 1 }]), JSON.stringify([{ agent: 'drive' }]),
+    ...[{ agent: '' }, { agent: 'a'.repeat(65) }, { auds: [] }, { auds: 'https://n1.example' }, { auds: ['https://n1.example/'] }, { auds: ['https://n1.example', 'https://n1.example'] },
+      { auds: Array.from({ length: 9 }, (_, i) => `https://n${i}.example`) }, { scopes: [] }, { scopes: [''] }, { scopes: ['a', 'a'] }, { scopes: Array.from({ length: 17 }, (_, i) => `s${i}`) },
+      { days: 0 }, { days: 31 }, { days: 1.5 }, { days: '30' }, { returns: [] }, { returns: ['ftp://drive.example/'] }, { returns: ['http://drive.example/'] },
+      { returns: ['https://drive.example'] }, { returns: ['https://u@drive.example/'] }, { returns: ['https://:p@drive.example/'] }, { returns: ['https://drive.example/#x'] },
+      { returns: ['https://drive.example/#'] }, { returns: [1] }, { returns: ['not a url'] }, { returns: ['https://drive.example/' + 'x'.repeat(2048)] }, { returns: Array.from({ length: 9 }, (_, i) => `https://drive.example/${i}`) },
+      { returns: ['https://drive.example/', 'https://drive.example/'] }].map((o) => JSON.stringify([{ ...E, ...o }]))]) {
+    assert.throws(() => firstPartyList(x), bad, x.slice(0, 160))
+  }
+})
+
 test('a request from an application: read from the fragment whole or refused; its answer is its return address with the hand-off', () => {
   const { readRequest, answer } = records
   const R = { v: 1, agent: 'drive', subject: SUBJECT, aud: 'https://node.example', scopes: ['store.ref', 'store.blob'], days: 7, return: 'https://app.example/drive/?a=1', state: 'S_t-9' }

@@ -58,10 +58,10 @@ after(async () => {
 // One browser for the file: each test's devices are contexts of it, each with its own storage and authenticator,
 // closed when the test ends. Launching one for every test was most of what a test cost.
 let shared
-async function open ({ init, closed = false, apps } = {}) {
+async function open ({ init, closed = false, apps, firstParty } = {}) {
   const holder = {}
   const keys = [{ key: WITNESS, nbf: 0, exp: 4_000_000_000 }]
-  const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys, apps, contestWindow: 60 })
+  const site = await serve({ witness: { handle: (r) => holder.svc.handle(r) }, witnessKeys: keys, apps, firstParty, contestWindow: 60 })
   let offset = 0
   const clock = () => Math.floor(Date.now() / 1000) + offset
   const w = witness({ rpId: 'localhost', origin: site.origin, witnessKeys: keys, key: WITNESS, sign: (b) => hex(ed25519.sign(b, W)),
@@ -419,7 +419,7 @@ test('the assertion requires user verification: without it, nothing is handed ov
     await t.cdp.send('WebAuthn.addCredential', { authenticatorId, credential: credentials[0] })
     await t.page.click('#sign')
     await t.page.waitForFunction(() => document.getElementById('error').textContent !== '')
-    assert.equal(await t.page.textContent('#error'), 'The passkey request was cancelled.')
+    assert.equal(await t.page.textContent('#error'), 'Cancelled.')
     assert.equal(await t.page.isHidden('#handoff'), true)
     await refusedLate(t.page, '#sign', () => t.page.dispatchEvent('#agent', 'input'))
     await t.page.click('#review')
@@ -786,7 +786,7 @@ test('a passkey that refuses (no user verification) is reported, and nothing is 
     await t.cdp.send('WebAuthn.setUserVerified', { authenticatorId: t.authenticatorId, isUserVerified: false })
     await t.page.click('#create-button')
     await t.page.waitForFunction(() => document.getElementById('error').textContent !== '')
-    assert.equal(await t.page.textContent('#error'), 'The passkey request was cancelled.')
+    assert.equal(await t.page.textContent('#error'), 'Cancelled.')
     assert.equal(await t.page.isHidden('#identity'), true)
     assert.equal(await t.page.isHidden('#authorise'), true)
     // Allowed again, the next attempt clears the message; an empty name falls back to a default.
@@ -959,7 +959,7 @@ test('new here, or one on another device: the page asks before any passkey is ma
     await b.cdp.send('WebAuthn.setUserVerified', { authenticatorId: b.authenticatorId, isUserVerified: false }).catch(() => {})
     await b.page.evaluate(() => { const c = navigator.credentials.create.bind(navigator.credentials); navigator.credentials.create = async () => { throw new DOMException('cancelled', 'NotAllowedError') }; globalThis.restore = () => { navigator.credentials.create = c } })
     await b.page.click('#signin-join')
-    await errorIs(b.page, 'The passkey request was cancelled.')
+    await errorIs(b.page, 'Cancelled.')
     assert.deepEqual([await b.page.isHidden('#signin'), await held(b.page, 'root')], [false, null])
     await b.page.evaluate(() => globalThis.restore())
     await b.cdp.send('WebAuthn.setUserVerified', { authenticatorId: b.authenticatorId, isUserVerified: true }).catch(() => {})
@@ -990,7 +990,7 @@ test('new here, or one on another device: the page asks before any passkey is ma
     assert.equal(await b.page.isHidden('#signin-new'), true, 'a passkey here now: no offer to make one, or to join')
     // Not final yet: no Allow, which would be refused, but what is happening and the way back to the app.
     await b.page.waitForSelector('#signin-unsettled:not([hidden])')
-    assert.equal(await b.page.textContent('#signin-unsettled'), 'This device is being added to your identity. Once that is final, go back to app.example and sign in again.')
+    assert.equal(await b.page.textContent('#signin-unsettled'), 'Not ready on this computer yet. Go back to app.example and try again later.')
     assert.deepEqual([await b.page.isHidden('#signin-button'), await b.page.getAttribute('#signin-later', 'href'), await b.page.textContent('#status')], [true, 'https://app.example', ''])
     // Too old meanwhile: that is what is said, once.
     await b.page.evaluate((at) => history.replaceState({ requestRead: { state: 'S-2', at } }, ''), Date.now() - 16 * 60 * 1000)
@@ -1038,7 +1038,7 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
     const late = (page) => page.evaluate(() => { const real = Date.now(); Date.now = () => real + 15 * 60 * 1000 + 1000 })
     const refused = async (page) => {
       await page.waitForSelector('#signin-old:not([hidden])')
-      assert.equal(await page.textContent('#signin-old'), 'Go back to app.example and sign in again.')
+      assert.equal(await page.textContent('#signin-old'), 'Go back to app.example and try again.')
       assert.equal(await page.textContent('#signin-title'), 'This request is too old to answer.')
       assert.equal(await page.textContent('#error'), '', 'said once')
       assert.deepEqual([await page.isHidden('#signin-button'), await page.isHidden('#signin-new')], [true, true])
@@ -1085,7 +1085,7 @@ test('an app\'s request is answered only within 15 minutes of this tab first rea
     await t.page.waitForSelector('#review-panel:not([hidden])')
     await late(t.page)
     await t.page.click('#sign')
-    await errorIs(t.page, 'This request from app.example is too old to answer. Go back to app.example and sign in again.')
+    await errorIs(t.page, 'This request from app.example is too old to answer. Go back to app.example and try again.')
     assert.equal(await t.page.isHidden('#handoff'), true, 'nothing signed')
     await idle(t.page)
     assert.equal(new URL(t.page.url()).origin, t.site.origin)
@@ -1678,7 +1678,7 @@ test('a co-signature whose answer is lost is pending: sent again on reload and b
     await b.cdp.send('WebAuthn.setUserVerified', { authenticatorId: b.authenticatorId, isUserVerified: false })
     await b.page.click('#cosign-sign')
     await errorShown(b.page)
-    assert.equal(await b.page.textContent('#error'), 'The passkey request was cancelled.')
+    assert.equal(await b.page.textContent('#error'), 'Cancelled.')
     assert.equal(await b.page.isHidden('#cosign-pending'), true, 'nothing kept')
     assert.equal((await t.witnessGet(`/v1/identities/${a.identity}/records`)).memberships.length, 1, 'nothing sent')
     await b.cdp.send('WebAuthn.setUserVerified', { authenticatorId: b.authenticatorId, isUserVerified: true })
@@ -2055,7 +2055,7 @@ test('renewal: a change of selection while the passkey is signing withdraws it: 
     await t.page.evaluate(() => { globalThis.refusing = true })
     await t.page.click('#renew-sign')
     await errorShown(t.page)
-    assert.equal(await t.page.textContent('#error'), 'The passkey request was cancelled.')
+    assert.equal(await t.page.textContent('#error'), 'Cancelled.')
     assert.equal(await t.page.isHidden('#renew-handoffs'), true)
     await refusedLate(t.page, '#renew-sign', async () => {
       await t.page.click('#renew-review')
@@ -4524,7 +4524,7 @@ test('an identity opened with a passkey this device has: only the identity\'s ow
     await f.cdp.send('WebAuthn.addCredential', { authenticatorId, credential: credentials[0] })
     await f.page.fill('#open-identity', a.identity)
     await f.page.click('#open-button')
-    await errorIs(f.page, 'The passkey request was cancelled.')
+    await errorIs(f.page, 'Cancelled.')
     assert.equal(await held(f.page, 'root'), null)
     assert.deepEqual(t.problems.filter((p) => !/status of 404/.test(p)), [])
   } finally { await t.close() }
@@ -4620,7 +4620,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await drop(e.page, 'root')
     await go(e.page, { ...request, state: 'S-4' })
     await e.page.click('#signin-button')
-    await errorIs(e.page, 'The identity of that passkey was not found. If it was added to an identity on another device, choose Use the full page instead, under Exactly what your passkey signs, and open that identity by its id.')
+    await errorIs(e.page, "Not found here. If you set this up on another computer, choose I've used it on another computer.")
     assert.equal(await e.page.isHidden('#signin-new'), false)
     assert.equal(await held(e.page, 'root'), null)
 
@@ -4654,7 +4654,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     // Were the sign-in shown to it all the same (a script, a later change of the page), it signs nothing, and says why.
     await j.page.evaluate(() => { document.getElementById('signin').hidden = false; document.getElementById('signin-button').textContent = 'Allow' })
     await j.page.click('#signin-button')
-    await errorIs(j.page, 'This passkey is joining an identity and can sign nothing until that change has settled.')
+    await errorIs(j.page, 'Not ready on this computer yet. Try again later.')
     assert.equal(new URL(j.page.url()).origin, t.site.origin)
 
     // The passkey request refused: nothing said but the way on, and nothing kept.
@@ -4668,7 +4668,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.deepEqual([await f.page.textContent('#error'), await held(f.page, 'root')], ['', null])
     // And making one refused: said, and nothing more is tried.
     await f.page.click('#signin-create')
-    await errorIs(f.page, 'The passkey request was cancelled.')
+    await errorIs(f.page, 'Cancelled.')
     assert.equal(await held(f.page, 'root'), null)
 
     // More options: the whole page, as it is without the view, the request waiting for an identity.
@@ -4937,6 +4937,61 @@ test('Remove: withdraws a review and what was said; revokes now, that app only; 
     assert.deepEqual([await t.page.textContent('#error'), await t.page.textContent('#status')], ['', ''])
     assert.deepEqual((await held(t.page, 'workers')).workers.map((w) => w.subject), [workerPub(2)], 'still remembered')
     assert.equal((await revocations()).length, 2, 'what was signed for the identity was sent before the root changed')
+  } finally { await t.close() }
+})
+
+// Words a person on a first-party sign-in never sees (decision 4, 2026-12-14).
+const JARGON = /passkey|key|identity|device|root|recover|co-?sign|fingerprint/i
+test('a first-party app: its name and Continue, nothing to consent to, its secret given; none of the jargon; a request not exactly its entry is a third party\'s', { timeout: 180_000 }, async () => {
+  const entry = { agent: 'drive', auds: ['https://node.example'], scopes: ['store.blob'], days: 30, returns: ['https://app.example/drive/'] }
+  const t = await open({ apps: JSON.stringify({ drive: 'Drive' }), firstParty: JSON.stringify([entry]) })
+  try {
+    const subtle = globalThis.crypto.subtle
+    const appKey = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+    const sealTo = Buffer.from(await subtle.exportKey('raw', appKey.publicKey)).toString('base64url')
+    const request = { v: 1, agent: 'drive', subject: SUBJECT, aud: 'https://node.example', scopes: ['store.blob'], days: 30, return: 'https://app.example/drive/', state: 'S-1', seal_to: sealTo }
+    const link = (r) => t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+    await t.context.route('https://app.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
+    const seen = async () => (await t.page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.checkVisibility() && e.children.length === 0).map((e) => e.textContent).join(' ')))
+    const go = async (r) => { await t.page.goto('about:blank'); await t.page.goto(link(r)); await t.page.waitForSelector('#signin:not([hidden])') }
+    await go(request)
+    assert.equal(await t.page.textContent('#signin-title'), 'Sign in to Drive')
+    assert.equal(await t.page.textContent('#signin-what'), '')
+    assert.equal(await t.page.textContent('#signin-button'), 'Continue')
+    assert.equal(await t.page.evaluate(() => document.activeElement.id), 'signin-button', 'Enter presses it')
+    assert.equal(await t.page.isHidden('#secret-ask'), true)
+    assert.equal(await t.page.isHidden('#signin-details'), true)
+    assert.doesNotMatch(await seen(), JARGON)
+    // No passkey here: said in plain words, with Start; cancelled, said so.
+    await t.page.click('#signin-button')
+    await t.page.waitForSelector('#signin-new:not([hidden])')
+    assert.doesNotMatch(await seen(), JARGON)
+    await t.cdp.send('WebAuthn.setUserVerified', { authenticatorId: t.authenticatorId, isUserVerified: false })
+    await t.page.click('#signin-create')
+    await t.page.waitForFunction(() => document.querySelector('#error').textContent !== '')
+    assert.equal(await t.page.textContent('#error'), 'Cancelled.')
+    assert.doesNotMatch(await seen(), JARGON)
+    await t.cdp.send('WebAuthn.setUserVerified', { authenticatorId: t.authenticatorId, isUserVerified: true })
+    // Started: the app is answered, for its 30 days, with its secret, though no box was ticked.
+    await go({ ...request, state: 'S-2' })
+    await t.page.click('#signin-button')
+    await t.page.waitForSelector('#signin-new:not([hidden])')
+    await t.page.click('#signin-create')
+    await t.page.waitForURL((u) => u.origin === 'https://app.example')
+    const back = JSON.parse(Buffer.from(t.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
+    assert.deepEqual(Object.keys(back), ['v', 'state', 'handOff', 'secret'])
+    assert.equal(back.state, 'S-2')
+    const h = JSON.parse(back.handOff)
+    const d = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
+    assert.equal(d.body.exp - d.body.nbf, 30 * 86_400)
+    // A request that is not exactly the entry: the consent view, and at 30 days, refused.
+    await t.page.goto('about:blank')
+    await t.page.goto(link({ ...request, return: 'https://app.example/other/' }))
+    await t.page.waitForFunction(() => document.querySelector('#request-unread') !== null && !document.querySelector('#request-unread').hidden)
+    await go({ ...request, return: 'https://app.example/other/', days: 7, state: 'S-3' })
+    assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
+    assert.equal(await t.page.isHidden('#secret-ask'), false)
+    assert.equal(await t.page.isHidden('#signin-details'), false)
   } finally { await t.close() }
 })
 

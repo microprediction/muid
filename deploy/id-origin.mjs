@@ -23,6 +23,9 @@
 //   MUID_TICK            seconds between the witness's passes over its identities; 60 unless given.
 //   MUID_APPS            the page's names for the apps it knows, as JSON: an object of agent to name, such as
 //                        {"notes":"Notes (notes.example.org)"}. Any other app is shown by its agent and its hosts.
+//   MUID_FIRST_PARTY     the deployment's own apps, as a JSON array of { agent, auds, scopes, days, returns }
+//                        (at most 8; days up to 30): a sign-in request that is exactly one, with a key for its secret,
+//                        is answered without the consent view. None unless given.
 //
 // Served: /id/ (the page, its deployment configuration written into its meta tags), /src/ and
 // /node_modules/@noble/ (what the page imports), and /witness/ (the service). The witness's answers are public and
@@ -37,6 +40,7 @@ import { Readable } from 'node:stream'
 import { randomBytes } from 'node:crypto'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { witness } from '../witness/witness.js'
+import { firstPartyList } from '../id/records.js'
 import { witnessService, memoryLog } from '../witness/service.js'
 import { sqliteHoldings } from '../witness/holdings.js'
 import { tesseraLog } from '../witness/log.js'
@@ -98,8 +102,9 @@ export function configuration (env) {
   if (typeof apps !== 'object' || apps === null || Array.isArray(apps) || !Object.values(apps).every((name) => typeof name === 'string' && name !== '')) {
     throw new Error('MUID_APPS must be a JSON object of agent to name')
   }
+  const firstParty = firstPartyList(env.MUID_FIRST_PARTY ?? '[]') // refused, with its form, unless it is one
   return { origin: url.origin, rpId, data: need('MUID_DATA'), port, host: env.MUID_HOST ?? '127.0.0.1', logUrl: env.MUID_LOG_URL,
-    contestWindow: seconds('MUID_CONTEST_WINDOW', 259_200, 1), tick: seconds('MUID_TICK', 60, 1), apps }
+    contestWindow: seconds('MUID_CONTEST_WINDOW', 259_200, 1), tick: seconds('MUID_TICK', 60, 1), apps, firstParty }
 }
 
 // Opens the data directory and starts listening. { url, witnessKeys, tick(), close() }; `clock` is for tests.
@@ -121,6 +126,7 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
     .replace('<meta name="muid-origin" content="">', `<meta name="muid-origin" content="${attribute(config.origin)}">`)
     .replace('<meta name="muid-witness-keys" content="[]">', `<meta name="muid-witness-keys" content="${attribute(JSON.stringify(witnessKeys))}">`)
     .replace('<meta name="muid-apps" content="{}">', `<meta name="muid-apps" content="${attribute(JSON.stringify(config.apps ?? {}))}">`)
+    .replace('<meta name="muid-first-party" content="[]">', `<meta name="muid-first-party" content="${attribute(JSON.stringify(config.firstParty ?? []))}">`)
     .replace('<meta name="muid-contest-window" content="">', `<meta name="muid-contest-window" content="${config.contestWindow}">`)
   if (!page.includes(`content="${attribute(config.origin)}"`) || !page.includes(attribute(key))) throw new Error('id/index.html has no place for its configuration')
   // no-transform: a proxy in front must pass the page as it is (one that adds a script changes what the page's own

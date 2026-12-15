@@ -96,6 +96,19 @@ test("the apps' names are written into the page as text: quotes and markup in th
   } finally { await s.close() }
 })
 
+test('the first-party list is written into the page as given; none unless given; one not of its form is refused', async () => {
+  const list = [{ agent: 'drive', auds: ['https://n1.example'], scopes: ['drive.save'], days: 30, returns: ['https://drive.example/', 'https://drive.example/?frame'] }]
+  const s = await start(local(dir(), { MUID_FIRST_PARTY: JSON.stringify(list) }), quiet)
+  try {
+    assert.deepEqual(JSON.parse(meta(await (await fetch(s.url + '/id/')).text(), 'muid-first-party')), list)
+  } finally { await s.close() }
+  const none = await start(local(dir()), quiet)
+  try {
+    assert.deepEqual(JSON.parse(meta(await (await fetch(none.url + '/id/')).text(), 'muid-first-party')), [])
+  } finally { await none.close() }
+  assert.throws(() => local(dir(), { MUID_FIRST_PARTY: JSON.stringify([{ ...list[0], days: 31 }]) }), /first-party list/)
+})
+
 test('the witness service: reached under /witness/, readable from any origin, its key and holdings kept across a restart', async () => {
   const data = dir()
   const rootText = envelope.wrap(envelope.seal('root', { pub: KEY, rp_id: 'localhost' }).payload)
