@@ -2941,8 +2941,8 @@ test('a recovery under notice is shown on load with when it takes effect; one pr
     await t.page.waitForSelector('#recovery-notice:not([hidden])')
     assert.equal(await t.page.textContent('#notice-record'), R.id)
     assert.equal(await t.page.textContent('#notice-at'), iso(noticed.recovering.at))
-    assert.equal(await t.page.textContent('#notice-what'), 'A recovery of this identity is under way.')
-    assert.equal(await t.page.textContent('#notice-when'), await t.page.evaluate((end) => 'Unless it is cancelled, it takes effect on ' +
+    assert.equal(await t.page.textContent('#notice-what'), 'Your account is being reset.')
+    assert.equal(await t.page.textContent('#notice-when'), await t.page.evaluate((end) => 'Unless you stop it, that happens on ' +
       new Date(end * 1000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.', noticed.recovering.at + WAIT_S))
     // A recovery need not replace a passkey (it may only end the designation, scenario 82): the owner is not told it
     // does. And where parties are designated, that a party who signs one is known from then on (SPEC R11(h)).
@@ -3288,8 +3288,8 @@ test('signing in for an application asks about a recovery first, and signs nothi
       await synced.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify({ ...signin, state })).toString('base64url'))
       await synced.page.waitForSelector('#signin:not([hidden])')
       await synced.page.click('#signin-button')
-      await errorIs(synced.page, 'A recovery of this identity is under way, shown above. Cancel it if you did not ask for it, or press the button again to sign in.')
-      assert.deepEqual([await synced.page.isHidden('#recovery-notice'), await synced.page.isHidden('#notice-cancel'), arrived.length], [false, false, first], 'shown, and nothing signed')
+      await errorIs(synced.page, "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in.")
+      assert.deepEqual([await synced.page.isHidden('#recovery-notice'), await synced.page.isHidden('#notice-not-you'), await synced.page.isHidden('#notice-cancel'), arrived.length], [false, false, true, first], 'shown, with Not you?, and nothing signed')
       await synced.page.click('#signin-button')
       await synced.page.waitForURL((u) => u.origin === 'https://app.example')
       assert.equal(arrived.length, first + 1, 'signed once the notice was shown')
@@ -3308,14 +3308,22 @@ test('signing in for an application asks about a recovery first, and signs nothi
     await synced.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify({ ...signin, state: 'N-3' })).toString('base64url'))
     await synced.page.waitForSelector('#recovery-notice:not([hidden])')
     await synced.page.click('#signin-button')
-    await errorIs(synced.page, 'The witness could not be asked whether a recovery of this identity is under way. Ask again, or press the button again to sign in.')
+    await errorIs(synced.page, "Couldn't check your account just now. Press the button again to sign in.")
     assert.deepEqual([await synced.page.isHidden('#notice-unchecked'), arrived.length], [false, 2])
     await synced.page.click('#signin-button')
-    await errorIs(synced.page, 'A recovery of this identity is under way, shown above. Cancel it if you did not ask for it, or press the button again to sign in.')
+    await errorIs(synced.page, "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in.")
     await synced.page.click('#signin-button')
     await synced.page.waitForURL((u) => u.origin === 'https://app.example')
     assert.equal(arrived.length, 3)
     await synced.page.unroute(`**${path}`)
+    // Not you?: the page that stops it, with its Cancel.
+    await synced.page.goto('about:blank')
+    await synced.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify({ ...signin, state: 'N-4' })).toString('base64url'))
+    await synced.page.waitForSelector('#notice-not-you:not([hidden])')
+    assert.equal(await synced.page.isHidden('#notice-detail'), true)
+    await synced.page.click('#notice-not-you')
+    await synced.page.waitForSelector('#notice-cancel:visible')
+    assert.equal(await synced.page.isHidden('#signin'), true)
     const NOT_FOUND = { status: 404, contentType: 'application/json', body: '{"ok":false,"reason":"unknown-identity"}' }
     const replayed = { status: 200, contentType: 'application/json', body: JSON.stringify(earlier) }
     const request = (state) => t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify({ ...signin, state })).toString('base64url')
@@ -3345,7 +3353,7 @@ test('signing in for an application asks about a recovery first, and signs nothi
       await asks[0].fallback()
       await first
       await asks[1].fallback()
-      await errorIs(synced.page, 'A recovery of this identity is under way, shown above. Cancel it if you did not ask for it, or press the button again to sign in.')
+      await errorIs(synced.page, "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in.")
       assert.deepEqual([await synced.page.isHidden('#recovery-notice'), asks.length, arrived.length], [false, 2, 3], 'nothing reviewed or signed on the overtaken answer')
       open = true
       await synced.page.click('#signin-button')
@@ -3368,10 +3376,10 @@ test('signing in for an application asks about a recovery first, and signs nothi
       await synced.page.goto(request('N-5'))
       await synced.page.waitForSelector('#signin:not([hidden])')
       await synced.page.click('#signin-button')
-      await errorIs(synced.page, 'The witness could not be asked whether a recovery of this identity is under way. Ask again, or press the button again to sign in.')
+      await errorIs(synced.page, "Couldn't check your account just now. Press the button again to sign in.")
       assert.deepEqual([await synced.page.isHidden('#notice-unchecked'), arrived.length], [false, 3], 'said, and nothing signed')
       await synced.page.click('#signin-button')
-      await errorIs(synced.page, 'A recovery of this identity is under way, shown above. Cancel it if you did not ask for it, or press the button again to sign in.')
+      await errorIs(synced.page, "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in.")
       await synced.page.click('#signin-button')
       await synced.page.waitForURL((u) => u.origin === 'https://app.example')
       assert.equal(arrived.length, 4)
@@ -3407,7 +3415,7 @@ test('signing in for an application asks about a recovery first, and signs nothi
     await synced.page.goto(request('N-6'))
     await synced.page.waitForSelector('#signin:not([hidden])')
     await again(() => synced.page.click('#signin-button'),
-      () => errorIs(synced.page, 'The witness could not be asked whether a recovery of this identity is under way. Ask again, or press the button again to sign in.'))
+      () => errorIs(synced.page, "Couldn't check your account just now. Press the button again to sign in."))
     await synced.page.goto('about:blank')
     await drop(aside, 'root')
     await synced.page.goto(t.site.origin + '/id/')

@@ -291,6 +291,9 @@ function signinView (joining) {
   const on = request !== null && !full && !joining // a joining passkey is shown its join, the request waiting till then
   $('signin').hidden = !on
   $('heading').hidden = on
+  // A reset under way, on the sign-in view: said in words, with Not you? to the page that stops it.
+  $('notice-detail').hidden = on
+  $('notice-stop').hidden = !on
   if (!on) return
   // A passkey here now (made, found or joined): the offer to make one is gone. (Too old, a press is refused before
   // the offer is shown.)
@@ -679,8 +682,8 @@ async function proceed (before) {
   const now = told()
   if (now !== null && now !== before) {
     fail(new Error(now === 'unchecked'
-      ? 'The witness could not be asked whether a recovery of this identity is under way. Ask again, or press the button again to sign in.'
-      : 'A recovery of this identity is under way, shown above. Cancel it if you did not ask for it, or press the button again to sign in.'))
+      ? "Couldn't check your account just now. Press the button again to sign in."
+      : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
     return
   }
   if (unregistered()) {
@@ -722,6 +725,7 @@ $('signin-create').addEventListener('click', async () => {
 // Pressed only where it is shown: a click on a hidden control stops at the document (below).
 $('signin-join').addEventListener('click', () => create(true))
 $('signin-more').addEventListener('click', () => { full = true; show() })
+$('notice-not-you').addEventListener('click', () => { full = true; show() })
 
 // What a box shows, copied for the user to give to the worker: the same text, and nothing else.
 async function copy (box) {

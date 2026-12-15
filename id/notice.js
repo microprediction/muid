@@ -22,8 +22,8 @@ export function noticeOf ({ at, added, removed, recovery }, window, now) {
 // window, from the witness's notice); null when there is none. Once it matures it is a pending change (noticeOf).
 export function recoveryNoticeOf (state, now) {
   if (state.recovering === null) return null
-  return { what: 'A recovery of this identity is under way.',
-    when: inTime(state.recovering.at + state.recovery.window, now, ['Unless it is cancelled, it takes effect in about', 'Unless it is cancelled, it takes effect on']) }
+  return { what: 'Your account is being reset.',
+    when: inTime(state.recovering.at + state.recovery.window, now, ['Unless you stop it, that happens in about', 'Unless you stop it, that happens on']) }
 }
 
 // `end` (seconds) in a person's terms from `now` (ms): within the hour, in minutes, rounded up and never fewer than
