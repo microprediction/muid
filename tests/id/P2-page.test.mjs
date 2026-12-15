@@ -4620,7 +4620,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     await drop(e.page, 'root')
     await go(e.page, { ...request, state: 'S-4' })
     await e.page.click('#signin-button')
-    await errorIs(e.page, "Not found here. If you set this up on another computer, choose I've used it on another computer.")
+    await errorIs(e.page, 'Not set up on this computer yet.')
     assert.equal(await e.page.isHidden('#signin-new'), false)
     assert.equal(await held(e.page, 'root'), null)
 

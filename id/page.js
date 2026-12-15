@@ -663,7 +663,7 @@ async function discover () {
     if (await keepRoot(null, () => ({ ...r, credential: b64u(a.rawId), joining: false, registered: true })) && taken(r, records)) answered.set(askedOf(r), records)
     return
   }
-  throw new Error("Not found here. If you set this up on another computer, choose I've used it on another computer.")
+  throw new Error('Not set up on this computer yet.')
 }
 // What the page says of a recovery of the root held: the notice's record, that the witness could not be asked, or nothing.
 const told = () => isFor(unchecked) ? 'unchecked' : isFor(noticed) ? noticed.state.recovering.record : null
