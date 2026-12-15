@@ -21,6 +21,8 @@ const SURFACE = {
   // The decision function (SPEC §6), for a page that reads an identity's records itself: its settled and pending
   // memberships, its designation and a recovery under notice, the witness's statements checked under its keys.
   './membership': ['MAX_RECORDS', 'MAX_RECOVERY_WINDOW', 'MAX_REVOKED', 'MIN_RECOVERY_WINDOW', 'authorityAt', 'headOf', 'isMembership', 'membershipState', 'recoveryCommitment'],
+  // The notice of a pending change (SPEC §8), one wording for the id page and any other page that shows it.
+  './notice': ['noticeOf', 'pendingChange', 'recoveryNoticeOf', 'rootsOf'],
   './ed25519': ['checkEd25519', 'checkEd25519Key'],
   './adapter': ['relyingParty'],
   './adapter/stores': ['memoryStore', 'sqliteStore'],
@@ -36,7 +38,7 @@ const SURFACE = {
 
 test('the entries are these, each a file of the package, and no path outside them resolves', async () => {
   assert.deepEqual(Object.keys(pkg.exports), Object.keys(SURFACE))
-  for (const target of Object.values(pkg.exports)) assert.match(target, /^\.\/(src|adapter|witness|worker|testing)\/[a-z0-9-]+\.js$/)
+  for (const target of Object.values(pkg.exports)) assert.match(target, /^\.\/((src|adapter|witness|worker|testing)\/[a-z0-9-]+|id\/notice)\.js$/)
   await assert.rejects(import(pkg.name + '/src/verifier.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
   await assert.rejects(import(pkg.name), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
 })

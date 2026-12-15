@@ -14,7 +14,7 @@ import { start, end } from './suite.mjs'
 const TEST_TIMEOUT = 300_000
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const FILES = ['records.js', 'page.js', 'store.js', 'index.html', 'page.css']
+const FILES = ['records.js', 'notice.js', 'page.js', 'store.js', 'index.html', 'page.css']
 // The page's tests and its storage adapter's: both run against id/, or a twin of it.
 const SUITE = ['tests/id/', 'tests/store/'].flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.test.mjs')).map((f) => join(ROOT, d, f)))
 
@@ -45,6 +45,7 @@ const TWINS = [
   ['possession-unchecked', "a party's possession check passes whatever it signed", [["  if (!a.ok) throw new Error(`the party's passkey did not sign this: ${a.reason}`)\n", '']], 'records.js'],
   ['cancel-other-record', 'the cancel names another record than the recovery under notice', [['const body = { identity, record: state.recovering.record }', 'const body = { identity, record: state.membership }']], 'records.js'],
   ['matures-at-notice', 'a recovery is shown as taking effect when its notice was given', [['state.recovering.at + state.recovery.window', 'state.recovering.at']], 'records.js'],
+  ['notice-when-at-notice', 'the notice of a recovery says it takes effect when its notice was given', [['inTime(state.recovering.at + state.recovery.window,', 'inTime(state.recovering.at,']], 'notice.js'],
   ['notice-not-shown', 'a recovery under notice is not shown', [["  $('recovery-notice').hidden = under === null\n", "  $('recovery-notice').hidden = true\n"]], 'page.js'],
   ['possession-over-record', "a party shows its passkey is held by signing the record's own id, which its card's salt makes a recovery signature", [["{ record: possessionId(record), rpId, origin, key: p.key }", "{ record, rpId, origin, key: p.key }"]], "records.js"],
   ['proof-signs-record', "the party's page signs the code itself, not its possession value", [["    pending.proof = { id: possessionId(record) }\n", "    pending.proof = { id: record }\n"]], "page.js"],
@@ -274,7 +275,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 205, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 206, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -283,7 +284,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
       assert.ok(r.pass >= 14, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 205, 'twin count')
+    assert.equal(jobs.length, 206, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')
