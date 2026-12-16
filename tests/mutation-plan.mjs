@@ -22,8 +22,8 @@ export const EVERY_RUN = ['stryker.id-records.config.json', 'stryker.notice.conf
   'stryker.delegation.config.json', 'stryker.bytes.config.json', 'stryker.attestation.config.json',
   'stryker.assertion.config.json']
 
-// The nightly (and manual) run adds these: the slow configs alone, the others together. The id page and the witness's
-// own module are mutated in parts, by line range (`file:first-last`), each a job that ends within the job's time limit; together they are the
+// The nightly (and manual) run adds these: the slow configs alone, the others together. The id page, the witness's
+// own module and the membership core are mutated in parts, by line range (`file:first-last`), each a job that ends within the job's time limit; together they are the
 // whole file (tests/guards/mutation-coverage.test.mjs).
 export const NIGHTLY = [
   ['stryker.id-page-1.config.json'],
@@ -47,7 +47,8 @@ export const NIGHTLY = [
   ['stryker.id-page-19.config.json'],
   ['stryker.id-page-20.config.json'],
   ['stryker.id-page-21.config.json'],
-  ['stryker.membership.config.json'],
+  ['stryker.membership-1.config.json'],
+  ['stryker.membership-2.config.json'],
   ['stryker.witness-1.config.json'],
   ['stryker.witness-2.config.json'],
   ['stryker.witness-3.config.json'],

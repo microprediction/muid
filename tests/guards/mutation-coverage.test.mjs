@@ -82,8 +82,9 @@ const named = (file, lines) => (m) => [file, m.mutatorName, lines[m.location.sta
 // A part is a CI job, which must end within its 150 minutes. Measured in the run of 2026-11-30, a mutant of the page
 // took up to 70 seconds (those of the recovery code, which only late tests kill) and one of the witness about 9: so
 // at most 120 and 500 a part. A part may hold more only if it cannot be divided: every boundary inside it would split
-// a mutant (the page's show(), 187 mutants in one block, each killed early: that part took 105 minutes).
-const MOST = { 'id/page.js': 120, 'witness/witness.js': 500 }
+// a mutant (the page's show(), 187 mutants in one block, each killed early: that part took 105 minutes). The
+// membership core, whole, took 132 minutes for its 840 in the run of 2026-12-15: at most 500 a part.
+const MOST = { 'id/page.js': 120, 'witness/witness.js': 500, 'src/membership.js': 500 }
 // Whether no boundary inside lines a-b (1-based) leaves every mutant whole.
 const indivisible = (mutants, [a, b]) => {
   for (let c = a; c < b; c++) if (!mutants.some((m) => m.location.start.line + 1 <= c && m.location.end.line + 1 > c)) return false
