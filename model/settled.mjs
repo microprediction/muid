@@ -104,8 +104,9 @@ export function witness (genesis, items, pick = (ids) => ids[0]) {
     const anchoredIds = new Set(out.filter((it) => it.kind === 'A').map((it) => it.id))
     const has = (kind, id) => out.some((it) => it.kind === kind && it.id === id)
     // R11: cancelling under notice does not wait for an unrelated ordinary
-    // successor to settle. The settled roots still own this cancellation.
-    if (e.notice && !has('U', e.notice.id) && rule('cancel') &&
+    // successor to settle. The settled roots still own this cancellation. Not for an identity a held contest has
+    // ended (its full view, contest anchors kept): no reader could ever see the cancel (#303).
+    if (e.notice && !has('U', e.notice.id) && rule('cancel') && !evaluate(genesis, out).dead &&
       out.some((it) => it.kind === 'X' && it.record === e.notice.id && cur.roots.includes(it.signer))) {
       out = [...out, { kind: 'K', id: e.notice.id, at: t }]
       continue

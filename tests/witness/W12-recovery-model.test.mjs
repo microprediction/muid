@@ -163,7 +163,10 @@ const WALK = fc.tuple(fc.nat(SCENARIOS.length - 1), fc.array(step, { minLength: 
 // testing) or another seed (the nightly run) is not held to that.
 test('with recovery parties, the witness signs what the model\'s witness does, and verifiers read the same recovery under notice', { timeout: 1_200_000 }, () => {
   const reached = new Set()
-  fc.assert(fc.property(WALK, (walk1) => walk(walk1, reached)), { seed: SEED, numRuns: RUNS })
+  // #303: a cancel of a recovery under notice, sent after a contest ended the identity, is refused by both.
+  const examples = [[[1, [{ actor: 'party', kind: 'R', choice: 702412562 }, { actor: 'owner', kind: 'F', choice: 212425744 }, { actor: 'owner', kind: 'R', choice: 278557694 },
+    { actor: 'owner', kind: 'C', choice: 1128519896 }, { actor: 'thief', kind: 'R', choice: 1658954480 }]]]]
+  fc.assert(fc.property(WALK, (walk1) => walk(walk1, reached)), { seed: SEED, numRuns: RUNS, examples })
   if (RUNS >= USUAL && SEED === PINNED) {
     assert.deepEqual([...reached].sort(), ['cancelled', 'dead', 'held to a recovery', 'matured', 'notice', 'pending', 'recovered', 'refused'])
   }
