@@ -1142,7 +1142,10 @@ fragment: `#muid-request=` and the base64url of `{ v: 1, agent, subject, aud, sc
 1 to 7. A request for a named worker (a scheduled job, say) adds `worker: true`: then `days` is 1 to 180, it asks for
 no secret, and it is answered only when what is signed is no more than it asked — its worker's key, its agent, its
 audiences in its order, scopes among its own and a lifetime within its days; an edit beyond that makes the hand-off
-the person's, shown and not sent. Its answer reaches a server through the application's own page at `return` (the
+the person's, shown and not sent. The deployment may list its own apps (`MUID_FIRST_PARTY`: agent, audiences, scopes,
+days up to 30, exact return addresses; never taken from a request). A sign-in request that is exactly one of them, with
+`seal_to`, is answered by one press under the app's name, its secret always given, without the consent view; the exact
+payload is what is signed as ever, and any other request is a third party's. Its answer reaches a server through the application's own page at `return` (the
 page's `connect-src` is its own origin alone, so it posts to nobody). The review says when the delegation expires as
 a date in the person's own zone. The
 request only fills the Authorise form, once the page has an identity (one who has none makes it first): the page says
