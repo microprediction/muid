@@ -7,7 +7,7 @@
     ]
   },
   "mutate": [
-    "src/membership.js"
+    "src/membership.js:1-206"
   ],
   "coverageAnalysis": "perTest",
   "thresholds": {
@@ -21,7 +21,7 @@
     "json"
   ],
   "jsonReporter": {
-    "fileName": "reports/mutation/membership.json"
+    "fileName": "reports/mutation/membership-1.json"
   },
   "tempDirName": ".stryker-tmp",
   "concurrency": 4,

@@ -203,8 +203,10 @@ const TWINS = [
   ['paste-key-ends-only', 'a pasted key loses only the space around it', [["pasted.replace(/\\s/g, '')", 'pasted.trim()']], 'page.js'],
   ['paste-others-untrimmed', 'other pasted fields keep the space around them', [[": pasted.trim(), el.selectionStart", ": pasted, el.selectionStart"]], 'page.js'],
   // Worker requests (muid#277, 180 days by Peter's decision): their cap, the sign-in's, the secret, and `asks`.
-  ['worker-days-unbounded', 'a worker request may ask for more than 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS)", "r.days > (worker ? 10_000 : SIGNIN_DAYS)"]], 'records.js'],
-  ['signin-days-180', 'a sign-in request may ask for 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : SIGNIN_DAYS)", "r.days > MAX_LIFETIME / 86_400"]], 'records.js'],
+  ['worker-days-unbounded', 'a worker request may ask for more than 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : entry !== undefined ? FIRST_PARTY_DAYS : SIGNIN_DAYS)", "r.days > (worker ? 10_000 : entry !== undefined ? FIRST_PARTY_DAYS : SIGNIN_DAYS)"]], 'records.js'],
+  ['signin-days-180', 'a sign-in request may ask for 180 days', [["r.days > (worker ? MAX_LIFETIME / 86_400 : entry !== undefined ? FIRST_PARTY_DAYS : SIGNIN_DAYS)", "r.days > MAX_LIFETIME / 86_400"]], 'records.js'],
+  ['first-party-any-return', 'a request is first-party whatever its return address', [["e.days === r.days &&\n  e.returns.includes(r.return) &&", "e.days === r.days &&\n  true &&"]], 'records.js'],
+  ['first-party-no-consent-box', 'a third-party request is given the secret without its box', [["(request.firstParty === true || $('give-secret').checked)", "true"]], 'page.js'],
   ['worker-any-value', 'any value of `worker` is taken as one', [["if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused", "if (worker && Object.hasOwn(r, 'seal_to')) throw refused"]], 'records.js'],
   ['worker-with-secret', 'a worker request may ask for a secret', [["if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused", "if (worker && r.worker !== true) throw refused"]], 'records.js'],
   ['asks-any-scope', 'a worker request is answered whatever scopes were signed', [[" && b.scopes.every((s) => request.scopes.includes(s))", '']], 'records.js'],
@@ -275,7 +277,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 206, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 208, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -284,7 +286,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
       assert.ok(r.pass >= 14, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 206, 'twin count')
+    assert.equal(jobs.length, 208, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

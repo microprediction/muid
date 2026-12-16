@@ -5,7 +5,7 @@
 // record and the credential id are kept in this browser only. The workers it authorised are remembered here too, so
 // that one assertion renews up to eight of them at once (decision 3).
 import { openStore } from './store.js'
-import { rootRecord, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned, pendingChange, noticeOf, recoveryNoticeOf } from './records.js'
+import { rootRecord, firstPartyList, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned, pendingChange, noticeOf, recoveryNoticeOf } from './records.js'
 
 const $ = (id) => document.getElementById(id)
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content
@@ -60,8 +60,10 @@ async function refresh () {
 // page has an identity to authorise with, and is answered when the worker it names is authorised.
 let request = null
 let unread
+// The deployment's first-party apps (its muid-first-party meta tag), answered without the consent view; unread: none.
+const FIRST_PARTY = (() => { try { return firstPartyList(meta('muid-first-party')) } catch {} })()
 try {
-  request = readRequest(location.hash)
+  request = readRequest(location.hash, FIRST_PARTY)
 } catch (e) { unread = e }
 // A request is answered only within REQUEST_AGE of when this tab first read it, as an authorization request lapses
 // in OAuth: one held longer (a join that took its time, a tab left open) is refused, and the person sent back to the
@@ -84,7 +86,7 @@ const tooOld = () => Date.now() - readAt > REQUEST_AGE
 // Said once: on the sign-in view by its line with the way back (signinView); on the full page, as the error.
 function refuseOld () {
   show()
-  if ($('signin').hidden) fail(new Error(`This request from ${host(request.from)} is too old to answer. Go back to ${host(request.from)} and sign in again.`))
+  if ($('signin').hidden) fail(new Error(`This request from ${host(request.from)} is too old to answer. Go back to ${host(request.from)} and try again.`))
 }
 let filled = false
 let reviewed = false
@@ -232,7 +234,7 @@ function show () {
     review()
   }
   $('request-unread').hidden = unread === undefined
-  $('secret-ask').hidden = request?.sealTo === undefined || root?.joining === true
+  $('secret-ask').hidden = request?.sealTo === undefined || root?.joining === true || request.firstParty === true
   $('request-secret').hidden = request?.sealTo === undefined
   if (request?.sealTo !== undefined) $('secret-host').textContent = new URL(request.from).host
   // R11: the recovery under notice, as the witness's records last gave it for the root now held (only a root of its
@@ -305,9 +307,14 @@ function signinView (joining) {
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
   const days = request.days === 1 ? '1 day' : `${request.days} days`
   const words = [...new Set(request.scopes.map((s) => s.slice(s.lastIndexOf('.') + 1).replace(/[-_]+/g, ' ')))]
-  $('signin-title').textContent = old ? 'This request is too old to answer.' : `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
-  $('signin-what').textContent = root === null ? 'You use your passkey for this page.' : ''
-  $('signin-button').textContent = 'Allow with your passkey'
+  // A first-party app (the deployment's own list): its name and one button, nothing to consent to (decision 4).
+  const own = request.firstParty === true
+  $('signin-details').hidden = own
+  $('signin-title').textContent = old ? 'This request is too old to answer.' : own ? `Sign in to ${appName(request.agent, audiencesOf(request))}`
+    : `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
+  $('signin-what').textContent = root === null && !own ? 'You use your passkey for this page.' : ''
+  $('signin-button').textContent = own ? 'Continue' : 'Allow with your passkey'
+  if (own) $('signin-button').focus() // Enter presses it (Safari asks for a press before the passkey)
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
   $('signin-scopes').textContent = [...new Set(request.scopes)].sort().join(' ')
@@ -316,7 +323,7 @@ function signinView (joining) {
 }
 
 function fail (e) {
-  $('error').textContent = e.name === 'NotAllowedError' ? 'The passkey request was cancelled.' : e.message
+  $('error').textContent = e.name === 'NotAllowedError' ? 'Cancelled.' : e.message
 }
 
 // The witness service: a record submitted, or the records it holds for the identity.
@@ -608,7 +615,7 @@ async function signDelegation () {
   // person leaves it ticked.
   const asked = request !== null && asks(request, r.delegations)
   if (asked && tooOld()) { refuseOld(); return } // nothing is signed for it, and the app is not answered
-  const secret = asked && request.sealTo !== undefined && $('give-secret').checked
+  const secret = asked && request.sealTo !== undefined && (request.firstParty === true || $('give-secret').checked)
   try {
     const s = await signed(r.covers, secret ? { prf: { eval: { first: secretInput(request.from) } } } : undefined)
     const a = s.assertion
@@ -656,7 +663,7 @@ async function discover () {
     if (await keepRoot(null, () => ({ ...r, credential: b64u(a.rawId), joining: false, registered: true })) && taken(r, records)) answered.set(askedOf(r), records)
     return
   }
-  throw new Error('The identity of that passkey was not found. If it was added to an identity on another device, choose Use the full page instead, under Exactly what your passkey signs, and open that identity by its id.')
+  throw new Error('Not set up on this computer yet.')
 }
 // What the page says of a recovery of the root held: the notice's record, that the witness could not be asked, or nothing.
 const told = () => isFor(unchecked) ? 'unchecked' : isFor(noticed) ? noticed.state.recovering.record : null
@@ -665,7 +672,7 @@ const told = () => isFor(unchecked) ? 'unchecked' : isFor(noticed) ? noticed.sta
 // another press (R2, scenarios 107-108; the page leaves once it has signed).
 async function proceed (before) {
   if (root === null) return
-  if (root.joining === true) { fail(new Error('This passkey is joining an identity and can sign nothing until that change has settled.')); return }
+  if (root.joining === true) { fail(new Error('Not ready on this computer yet. Try again later.')); return }
   // A check another overtook (a second press, a change in another tab) kept no answer: the latest is awaited (#255).
   notice()
   for (let p; p !== latest;) { p = latest; await p }
