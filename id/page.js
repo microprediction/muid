@@ -60,8 +60,8 @@ async function refresh () {
 // page has an identity to authorise with, and is answered when the worker it names is authorised.
 let request = null
 let unread
-// The deployment's first-party apps (its muid-first-party meta tag), answered without the consent view; none if unread.
-const FIRST_PARTY = (() => { try { return firstPartyList(meta('muid-first-party')) } catch { return [] } })()
+// The deployment's first-party apps (its muid-first-party meta tag), answered without the consent view; unread: none.
+const FIRST_PARTY = (() => { try { return firstPartyList(meta('muid-first-party')) } catch {} })()
 try {
   request = readRequest(location.hash, FIRST_PARTY)
 } catch (e) { unread = e }

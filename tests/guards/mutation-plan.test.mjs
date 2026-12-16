@@ -62,7 +62,7 @@ test('selection: a change to the id page selects the configs whose tests load it
 test('what a suite reaches from another directory counts: helpers, fixtures, models and vectors', () => {
   assert.ok(inputs('stryker.id-page-1.config.json').includes('tests/witness/fixtures.mjs'))
   assert.ok(inputs('stryker.id-page-1.config.json').includes('witness/service.js'))
-  assert.ok(inputs('stryker.membership.config.json').includes('model/recovery.mjs'))
+  assert.ok(inputs('stryker.membership-2.config.json').includes('model/recovery.mjs'))
   assert.ok(inputs('stryker.config.json').some((f) => f.startsWith('tests/vectors/jcs/input/')))
   assert.ok(configs(select(['tests/vectors/c2sp-note/anything'])).includes('stryker.note.config.json'))
   assert.ok(!configs(select(['tests/vectors/c2sp-note/anything'])).includes('stryker.id-page-1.config.json'))
