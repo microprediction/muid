@@ -166,7 +166,10 @@ test('with recovery parties, the witness signs what the model\'s witness does, a
   // #303: a cancel of a recovery under notice, sent after a contest ended the identity, is refused by both.
   const examples = [[[1, [{ actor: 'party', kind: 'R', choice: 702412562 }, { actor: 'owner', kind: 'F', choice: 212425744 }, { actor: 'owner', kind: 'R', choice: 278557694 },
     { actor: 'owner', kind: 'C', choice: 1128519896 }, { actor: 'thief', kind: 'R', choice: 1658954480 }]]]]
-  fc.assert(fc.property(WALK, (walk1) => walk(walk1, reached)), { seed: SEED, numRuns: RUNS, examples })
+  // The example on its own, with a set of its own (fast-check runs no example at numRuns 0, and its examples would
+  // feed `reached`): what the walks reach (anti-vacuity) is the random runs' alone.
+  for (const [walk1] of examples) walk(walk1, new Set())
+  fc.assert(fc.property(WALK, (walk1) => walk(walk1, reached)), { seed: SEED, numRuns: RUNS })
   if (RUNS >= USUAL && SEED === PINNED) {
     assert.deepEqual([...reached].sort(), ['cancelled', 'dead', 'held to a recovery', 'matured', 'notice', 'pending', 'recovered', 'refused'])
   }
