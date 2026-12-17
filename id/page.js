@@ -5,7 +5,7 @@
 // record and the credential id are kept in this browser only. The workers it authorised are remembered here too, so
 // that one assertion renews up to eight of them at once (decision 3).
 import { openStore } from './store.js'
-import { rootRecord, firstPartyList, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned, pendingChange, noticeOf, recoveryNoticeOf } from './records.js'
+import { rootRecord, firstPartyList, challenge, assertion, delegations, handOff, readRequest, audiencesOf, answer, asks, opened, firstRootIdentities, secretInput, prfOutput, sealSecret, b64u, fromB64u, currentMembership, addRoot, rootSigned, changeToSign, fingerprint, storedRoot, cosignedIdentity, storedWorkers, remember, retired, renewals, cancel, revocation, withheld, rootsOf, card, kept, newSalt, fromCard, majority, possessionId, shows, designate, undesignate, designated, recoveryChange, MAX_SALTS, recovery, rescue, partySigned, pendingChange, noticeOf, recoveryNoticeOf, recoveryIncomingOf } from './records.js'
 
 const $ = (id) => document.getElementById(id)
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content
@@ -248,12 +248,12 @@ function show () {
   $('recheck-code').textContent = now === null ? '' : recheckCode
   if (under !== null) {
     $('notice-at').textContent = when(under.recovering.at)
-    const said = recoveryNoticeOf(under, Date.now())
+    // Only a root the identity has now cancels: the passkey a recovery would make its own is told what it waits for.
+    const own = under.roots.includes(root.id)
+    const said = own ? recoveryNoticeOf(under, Date.now()) : recoveryIncomingOf(under, Date.now())
     $('notice-what').textContent = said.what
     $('notice-when').textContent = said.when
     $('notice-record').textContent = under.recovering.record
-    // Only a root the identity has now cancels: the passkey a recovery would make its own is told what it waits for.
-    const own = under.roots.includes(root.id)
     $('notice-own').hidden = !own
     $('notice-incoming').hidden = own
   }

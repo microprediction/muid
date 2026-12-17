@@ -50,7 +50,7 @@ export function cosignedIdentity (text, root) {
 // A root's fingerprint (src/root.js), shown on both devices when one adds the other's root.
 export { fingerprint } from '../src/root.js'
 // The notice of a pending change, and the roots it reads, are the package's (./notice), for any page that shows it.
-export { noticeOf, pendingChange, recoveryNoticeOf, rootsOf } from './notice.js'
+export { noticeOf, pendingChange, recoveryNoticeOf, recoveryIncomingOf, rootsOf } from './notice.js'
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 // Unpadded base64url (RFC 4648 §5), as WebAuthn fields are written (W6).

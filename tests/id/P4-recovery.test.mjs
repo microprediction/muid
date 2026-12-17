@@ -339,3 +339,15 @@ test('the notice of a recovery under notice: that it is under way, and when it t
   assert.equal(records.recoveryNoticeOf(under(1_000_000 - 259_200 + 300, 259_200), now).when, 'Unless you stop it, that happens in about 5 minutes.')
   assert.equal(records.recoveryNoticeOf(under(1_000_000 - 259_200 + 60, 259_200), now).when, 'Unless you stop it, that happens in about 1 minute.')
 })
+
+test('what the passkey a recovery would add is told: not ready here yet, and when it is, from the same end; nothing of stopping it', () => {
+  const under = (at, window) => ({ recovering: { record: 'r', at }, recovery: { parties: [], threshold: 1, window } })
+  assert.equal(records.recoveryIncomingOf({ recovering: null, recovery: null }, 0), null, 'none under notice: nothing to say')
+  const now = 1_000_000_000
+  const said = records.recoveryIncomingOf(under(1_000_000, 259_200), now)
+  assert.deepEqual(said, { what: 'Not ready on this computer yet.', when: 'Ready on ' + new Date((1_000_000 + 259_200) * 1000).toLocaleString('en-GB',
+    { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.' })
+  assert.equal(records.recoveryIncomingOf(under(1_000_000 - 259_200 + 300, 259_200), now).when, 'Ready in about 5 minutes.')
+  assert.equal(records.recoveryIncomingOf(under(1_000_000 - 259_200 + 60, 259_200), now).when, 'Ready in about 1 minute.')
+  for (const s of [said, records.recoveryIncomingOf(under(1_000_000 - 259_200 + 300, 259_200), now)]) assert.doesNotMatch(s.what + ' ' + s.when, /stop|reset|passkey|key|device/i)
+})
