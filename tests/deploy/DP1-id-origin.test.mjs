@@ -320,3 +320,22 @@ test('a socket left by a process that ended is removed at start; anything else i
   await assert.rejects(start(local(linked), quiet), { message: `${join(linked, 'backup')} is not a directory of its own` })
   assert.deepEqual(readdirSync(elsewhere), [], 'nothing written there')
 })
+
+// sun_path: 108 bytes on Linux, 104 on macOS, with its NUL. A longer path fails to listen with an error that says
+// nothing of length (EINVAL on macOS), so the start refuses it first, naming the path, its length and the limit.
+test('a data directory whose backup socket path would be too long for a socket is refused, saying so, before anything is opened', async () => {
+  const most = process.platform === 'linux' ? 107 : 103
+  const tail = '/backup/copy.sock'.length
+  const env = (data) => ({ MUID_ORIGIN: 'https://id.example.org', MUID_DATA: data })
+  const fits = '/' + 'd'.repeat(most - tail - 1)
+  assert.equal(configuration(env(fits)).data, fits, 'a socket path of the most bytes allowed')
+  const over = fits + 'd'
+  const said = `MUID_DATA is too long: the backup socket ${over}/backup/copy.sock would be ${most + 1} bytes, and a socket's path here is at most ${most}; give a shorter MUID_DATA`
+  assert.throws(() => configuration(env(over)), { message: said })
+  const wide = '/' + 'é'.repeat(Math.ceil((most - tail) / 2)) // bytes, not characters
+  assert.throws(() => configuration(env(wide)), /^Error: MUID_DATA is too long/)
+  // A configuration made otherwise is refused at start too, with nothing left open or made.
+  const data = join(dir(), 'd'.repeat(most))
+  await assert.rejects(start({ ...local(dir()), data }, quiet), /^Error: MUID_DATA is too long: the backup socket /)
+  assert.equal(existsSync(data), false)
+})
