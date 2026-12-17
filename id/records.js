@@ -143,7 +143,7 @@ const MAX_FIRST_PARTY = 8
 const list = (x, max, each) => Array.isArray(x) && x.length >= 1 && x.length <= max && x.every(each) && new Set(x).size === x.length
 // The deployment's first-party apps (its muid-first-party setting, never a request's): a JSON array of at most 8
 // entries, each { agent, auds, scopes, days, returns }. A sign-in request that is exactly one of them, for one of its
-// audiences, at its days, to one of its return addresses, and with a key to seal the app's secret to, is answered
+// audiences or a batch of them (`auds`, each once), at its days, to one of its return addresses, and with a key to seal the app's secret to, is answered
 // without the consent view (`firstParty: true`), for up to FIRST_PARTY_DAYS. Anything else is refused.
 export function firstPartyList (text) {
   const refused = new Error('the first-party list must be a JSON array of { agent, auds, scopes, days, returns }')
@@ -156,7 +156,7 @@ export function firstPartyList (text) {
   return x.map((e) => ({ agent: e.agent, auds: [...e.auds], scopes: [...e.scopes], days: e.days, returns: [...e.returns] }))
 }
 // The entry a request read as sent is exactly, if any.
-const entryOf = (r, firstParty) => firstParty.find((e) => e.agent === r.agent && e.auds.includes(r.aud) && e.days === r.days &&
+const entryOf = (r, many, firstParty) => firstParty.find((e) => e.agent === r.agent && (many ? Array.isArray(r.auds) && r.auds.every((a) => e.auds.includes(a)) : e.auds.includes(r.aud)) && e.days === r.days &&
   e.returns.includes(r.return) && Array.isArray(r.scopes) && r.scopes.length === e.scopes.length && new Set(r.scopes).size === r.scopes.length &&
   r.scopes.every((s) => e.scopes.includes(s)))
 export function readRequest (fragment, firstParty = []) {
@@ -174,7 +174,7 @@ export function readRequest (fragment, firstParty = []) {
   const worker = Object.hasOwn(r, 'worker')
   if (worker && (r.worker !== true || Object.hasOwn(r, 'seal_to'))) throw refused
   const keys = Object.keys(r).filter((k) => k !== 'worker').sort().join().replace(',auds,', ',aud,') // `auds` sorts where `aud` does
-  const entry = keys === SECRET_KEYS && !many ? entryOf(r, firstParty) : undefined
+  const entry = keys === SECRET_KEYS ? entryOf(r, many, firstParty) : undefined
   if ((keys !== REQUEST_KEYS && keys !== SECRET_KEYS) || (many ? !audiences(r.auds) : !audience(r.aud)) || (keys === SECRET_KEYS && sealKey(r.seal_to) === undefined) || r.v !== 1 || !short(r.agent) || typeof r.subject !== 'string' || !ID.test(r.subject) ||
     !Array.isArray(r.scopes) || r.scopes.length < 1 || r.scopes.length > 16 || !r.scopes.every(short) ||
     !Number.isSafeInteger(r.days) || r.days < 1 || r.days > (worker ? MAX_LIFETIME / 86_400 : entry !== undefined ? FIRST_PARTY_DAYS : SIGNIN_DAYS) || typeof r.state !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(r.state) ||

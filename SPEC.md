@@ -1143,8 +1143,8 @@ fragment: `#muid-request=` and the base64url of `{ v: 1, agent, subject, aud, sc
 no secret, and it is answered only when what is signed is no more than it asked — its worker's key, its agent, its
 audiences in its order, scopes among its own and a lifetime within its days; an edit beyond that makes the hand-off
 the person's, shown and not sent. The deployment may list its own apps (`MUID_FIRST_PARTY`: agent, audiences, scopes,
-days up to 30, exact return addresses; never taken from a request). A sign-in request that is exactly one of them, with
-`seal_to`, is answered by one press under the app's name, its secret always given, without the consent view; the exact
+days up to 30, exact return addresses; never taken from a request). A sign-in request that is exactly one of them (for
+one of its audiences, or a batch of them, each once), with `seal_to`, is answered by one press under the app's name, its secret always given, without the consent view; the exact
 payload is what is signed as ever, and any other request is a third party's. The subject and `seal_to` are the
 requester's choice and nothing is shown, so `return` is all that binds a first-party answer to the app: its return page
 keeps an answer only if it issued its `state` in that browser and holds its subject and seal keys, keeps or logs

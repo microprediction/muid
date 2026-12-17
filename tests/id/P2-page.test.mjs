@@ -4963,7 +4963,7 @@ test('Remove: withdraws a review and what was said; revokes now, that app only; 
 // Words a person on a first-party sign-in never sees (decision 4, 2026-12-14).
 const JARGON = /passkey|key|identity|device|root|recover|co-?sign|fingerprint/i
 test('a first-party app: its name and Continue, nothing to consent to, its secret given; none of the jargon; a request not exactly its entry is a third party\'s', { timeout: 180_000 }, async () => {
-  const entry = { agent: 'drive', auds: ['https://node.example'], scopes: ['store.blob'], days: 30, returns: ['https://app.example/drive/'] }
+  const entry = { agent: 'drive', auds: ['https://node.example', 'https://node-2.example'], scopes: ['store.blob'], days: 30, returns: ['https://app.example/drive/'] }
   const t = await open({ apps: JSON.stringify({ drive: 'Drive' }), firstParty: JSON.stringify([entry]) })
   try {
     const subtle = globalThis.crypto.subtle
@@ -5004,6 +5004,19 @@ test('a first-party app: its name and Continue, nothing to consent to, its secre
     const h = JSON.parse(back.handOff)
     const d = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
     assert.equal(d.body.exp - d.body.nbf, 30 * 86_400)
+    // A batch of the entry's audiences is first-party too: one press signs a delegation to each, as for any batch,
+    // under one assertion, each for the 30 days and nothing more, with the secret.
+    const auds = ['https://node-2.example', 'https://node.example']
+    await go({ ...request, aud: undefined, auds, state: 'S-4' })
+    assert.deepEqual([await t.page.textContent('#signin-title'), await t.page.textContent('#signin-button')], ['Sign in to Drive', 'Continue'])
+    await t.page.click('#signin-button')
+    await t.page.waitForURL((u) => u.origin === 'https://app.example')
+    const both = JSON.parse(Buffer.from(t.page.url().split('#muid=')[1], 'base64url').toString('utf8'))
+    assert.deepEqual([Object.keys(both), both.state], [['v', 'state', 'handOffs', 'secret'], 'S-4'])
+    const hs = both.handOffs.map((line) => JSON.parse(line))
+    const ds = hs.map((x) => envelope.open(envelope.wrap(x.payload, { root: x.root, subject: '0'.repeat(128) }), 'delegation'))
+    assert.deepEqual(ds.map((x) => [x.body.aud, x.body.subject, JSON.parse(JSON.stringify(x.body.scopes)), x.body.exp - x.body.nbf]), auds.map((a) => [a, SUBJECT, ['store.blob'], 30 * 86_400]))
+    assert.deepEqual(hs[0].root, hs[1].root, 'one assertion')
     // A request that is not exactly the entry: the consent view, and at 30 days, refused.
     await t.page.goto('about:blank')
     await t.page.goto(link({ ...request, return: 'https://app.example/other/' }))

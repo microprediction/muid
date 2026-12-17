@@ -457,9 +457,20 @@ test('a first-party request: exactly an entry of the deployment\'s list, with a 
   // Any other request is read as a third party's, so one for more than 7 days is refused.
   for (const bad of [{ ...R, agent: 'other' }, { ...R, aud: 'https://n3.example' }, { ...R, scopes: ['drive.save'] }, { ...R, scopes: ['drive.save', 'drive.save'] },
     { ...R, scopes: ['drive.save', 'drive.other'] }, { ...R, return: 'https://drive.example/?other' }, { ...R, seal_to: undefined },
-    { ...R, aud: undefined, auds: ['https://n1.example'] }, { ...R, days: 31 }]) {
+    { ...R, aud: undefined, auds: ['https://n1.example', 'https://n3.example'] }, { ...R, aud: undefined, auds: ['https://n1.example', 'https://n1.example'] },
+    { ...R, aud: undefined, auds: 'https://n1.example' }, { ...R, aud: undefined, auds: ['https://n1.example'], seal_to: undefined }, { ...R, days: 31 }]) {
     assert.throws(() => readRequest(fragment(bad), list), refused, JSON.stringify(bad).slice(0, 160))
   }
+  // A batch (`auds`, each once) of the entry's audiences, all or some, in any order, is first-party too; one audience
+  // outside it, other days or no key for the secret, and it is a third party's.
+  const B = { ...R, aud: undefined, auds: ['https://n2.example', 'https://n1.example'] }
+  const { aud: _a, ...batch } = read
+  assert.deepEqual(readRequest(fragment(B), list), { ...batch, auds: B.auds, sealTo, from: 'https://drive.example', firstParty: true })
+  assert.equal(readRequest(fragment({ ...B, auds: ['https://n1.example'] }), list).firstParty, true)
+  for (const third of [{ ...B, days: 7 }, { ...B, days: 7, auds: ['https://n1.example', 'https://n3.example'] }]) {
+    assert.equal(readRequest(fragment(third), list).firstParty, undefined, JSON.stringify(third.auds))
+  }
+  assert.deepEqual(Object.keys(readRequest(fragment({ ...B, days: 7, seal_to: undefined }), list)).includes('firstParty'), false)
   assert.throws(() => readRequest(fragment(R)), refused, 'with no list, nothing is first-party')
   assert.equal(readRequest(fragment({ ...R, days: SIGNIN_DAYS })).firstParty, undefined)
   // The list: an array of at most 8 entries, each of exactly its form.
