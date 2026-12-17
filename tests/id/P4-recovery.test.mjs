@@ -332,10 +332,10 @@ test('the notice of a recovery under notice: that it is under way, and when it t
   assert.equal(records.recoveryNoticeOf({ recovering: null, recovery: null }, 0), null, 'none under notice: nothing to say')
   const now = 1_000_000_000
   const said = records.recoveryNoticeOf(under(1_000_000, 259_200), now)
-  assert.equal(said.what, 'A recovery of this identity is under way.')
-  assert.equal(said.when, 'Unless it is cancelled, it takes effect on ' + new Date((1_000_000 + 259_200) * 1000).toLocaleString('en-GB',
+  assert.equal(said.what, 'Your account is being reset.')
+  assert.equal(said.when, 'Unless you stop it, that happens on ' + new Date((1_000_000 + 259_200) * 1000).toLocaleString('en-GB',
     { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.')
   // Its end is the notice's time and the designation's window, not the contest window: within the hour, minutes.
-  assert.equal(records.recoveryNoticeOf(under(1_000_000 - 259_200 + 300, 259_200), now).when, 'Unless it is cancelled, it takes effect in about 5 minutes.')
-  assert.equal(records.recoveryNoticeOf(under(1_000_000 - 259_200 + 60, 259_200), now).when, 'Unless it is cancelled, it takes effect in about 1 minute.')
+  assert.equal(records.recoveryNoticeOf(under(1_000_000 - 259_200 + 300, 259_200), now).when, 'Unless you stop it, that happens in about 5 minutes.')
+  assert.equal(records.recoveryNoticeOf(under(1_000_000 - 259_200 + 60, 259_200), now).when, 'Unless you stop it, that happens in about 1 minute.')
 })
