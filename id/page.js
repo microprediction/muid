@@ -681,9 +681,9 @@ async function proceed (before) {
   for (let p; p !== latest;) { p = latest; await p }
   const now = told()
   if (now !== null && now !== before) {
-    fail(new Error(now === 'unchecked'
-      ? "Couldn't check your account just now. Ask again, or press the button again to sign in."
-      : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
+    const incoming = now !== 'unchecked' && !noticed.state.roots.includes(root.id) ? recoveryIncomingOf(noticed.state, Date.now()) : null // the passkey the reset adds
+    fail(new Error(now === 'unchecked' ? "Couldn't check your account just now. Ask again, or press the button again to sign in."
+      : incoming !== null ? `${incoming.what} ${incoming.when}` : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
     return
   }
   if (unregistered()) {
