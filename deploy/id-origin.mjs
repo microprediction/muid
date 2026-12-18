@@ -14,7 +14,8 @@
 //                        synced copy, or "error <message>", after which the copy there is whole (the last one or
 //                        this one) or absent. backup/ is a directory (not a link) readable by this process's user
 //                        alone (and root), and so are the socket and the copy, which hold what the holdings do:
-//                        protect it as they are protected.
+//                        protect it as they are protected. The socket's path must fit a socket's: MUID_DATA/backup/
+//                        copy.sock at most 103 bytes on macOS, 107 on Linux; a longer MUID_DATA is refused at start.
 //   MUID_RP_ID           the passkeys' rp ID; the origin's host unless given (a parent domain of it).
 //   MUID_PORT, MUID_HOST where to listen; 8080 at 127.0.0.1 unless given.
 //   MUID_LOG_URL         a transparency log to append to (log/cmd/muid-log). Without one the log is kept in
@@ -57,6 +58,15 @@ const MOUNTS = [['/id/', HERE('../id/')], ['/src/', HERE('../src/')],
   ['/node_modules/@noble/hashes/', PACKAGE('@noble/hashes/sha2.js')], ['/node_modules/@noble/curves/', PACKAGE('@noble/curves/ed25519.js')]]
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' }
 const KEY_YEARS = 20
+// The backup socket's path for a data directory. sun_path holds 108 bytes on Linux and 104 on macOS and the BSDs, with
+// the NUL that ends it; a longer path fails to listen (EINVAL on macOS, which says nothing of length), so it is refused.
+const SOCKET_PATH_MAX = process.platform === 'linux' ? 107 : 103
+function socketPath (data) {
+  const path = join(data, 'backup', 'copy.sock')
+  const bytes = Buffer.byteLength(path)
+  if (bytes > SOCKET_PATH_MAX) throw new Error(`MUID_DATA is too long: the backup socket ${path} would be ${bytes} bytes, and a socket's path here is at most ${SOCKET_PATH_MAX}; give a shorter MUID_DATA`)
+  return path
+}
 const attribute = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
 
 // The witness's secret key, made on the first run and kept in `file`, which only its owner may read.
@@ -103,12 +113,14 @@ export function configuration (env) {
     throw new Error('MUID_APPS must be a JSON object of agent to name')
   }
   const firstParty = firstPartyList(env.MUID_FIRST_PARTY ?? '[]') // refused, with its form, unless it is one
+  socketPath(need('MUID_DATA')) // refused here, before anything is opened, if the backup socket's path cannot be one
   return { origin: url.origin, rpId, data: need('MUID_DATA'), port, host: env.MUID_HOST ?? '127.0.0.1', logUrl: env.MUID_LOG_URL,
     contestWindow: seconds('MUID_CONTEST_WINDOW', 259_200, 1), tick: seconds('MUID_TICK', 60, 1), apps, firstParty }
 }
 
 // Opens the data directory and starts listening. { url, witnessKeys, tick(), close() }; `clock` is for tests.
 export async function start (config, { clock = () => Math.floor(Date.now() / 1000), log = console.log } = {}) {
+  const socket = socketPath(config.data) // before anything is opened, as by configuration
   await mkdir(config.data, { recursive: true })
   const secret = await witnessSecret(join(config.data, 'witness.key'))
   const key = hex(ed25519.getPublicKey(secret))
@@ -164,7 +176,7 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
   })
   let copies
   try {
-    copies = await copySocket(join(config.data, 'backup'), holdings, log)
+    copies = await copySocket(socket, holdings, log)
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(config.port, config.host, resolve) })
   } catch (e) {
     copies?.close()
@@ -191,12 +203,12 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
 
 // The backup route: a socket in a directory only this user can enter, each connection answered with one copy of the
 // holdings to a fixed path, one at a time. A socket left by a process that ended is removed before listening.
-async function copySocket (dir, holdings, log) {
+async function copySocket (path, holdings, log) {
+  const dir = dirname(path)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   // mkdir takes a link to a directory as one, and chmod follows it: the copy would be written where the link points.
   if (!lstatSync(dir).isDirectory()) throw new Error(`${dir} is not a directory of its own`)
   await chmod(dir, 0o700)
-  const path = join(dir, 'copy.sock')
   let stale
   try { stale = lstatSync(path) } catch {}
   if (stale !== undefined) {
