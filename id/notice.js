@@ -17,6 +17,15 @@ export function noticeOf ({ at, added, removed, recovery }, window, now) {
   return { what, when: inTime(at + window, now, signs ? ['It can sign in in about', 'It can sign in from'] : ['It takes effect in about', 'It takes effect on']) }
 }
 
+// What the passkey a recovery under notice would make the identity's is told of it (R11), for `state` as
+// membershipState gives it: that it is not ready here yet, and when it is, from the same end as recoveryNoticeOf (the
+// notice's time and the designation's window); nothing of stopping it, which only a root the identity has now can do.
+// null when there is none.
+export function recoveryIncomingOf (state, now) {
+  if (state.recovering === null) return null
+  return { what: 'Not ready on this computer yet.', when: inTime(state.recovering.at + state.recovery.window, now, ['Ready in about', 'Ready on']) }
+}
+
 // What the notice of a recovery under notice says (R11), for `state` as membershipState gives it: that it is under
 // way, and when it takes effect unless a root the identity has now cancels it (its notice period, the designation's
 // window, from the witness's notice); null when there is none. Once it matures it is a pending change (noticeOf).

@@ -4276,6 +4276,24 @@ test('recovery at the page: a new passkey asks, the party signs what it is shown
     await n.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(signin)).toString('base64url'))
     await n.page.waitForSelector('#recovery-notice:not([hidden])')
     assert.deepEqual([await n.page.isHidden('#signin'), await n.page.isHidden('#notice-stop')], [false, true])
+    // It is told it is not ready yet, and when it will be: nothing of stopping its own reset.
+    assert.equal(await n.page.textContent('#notice-what'), 'Not ready on this computer yet.')
+    assert.match(await n.page.textContent('#notice-when'), /^Ready (in about \d+ minutes?|on .+)\.$/)
+    assert.doesNotMatch(await n.page.evaluate(() => document.querySelector('#recovery-notice').innerText), /stop|Not you\?/i)
+    // The notice first said at the press (the question asked on load not answered, which is said, and no notice
+    // shown): it is told the same, not to stop it.
+    let gets = 0
+    await n.page.route(`**${path}`, async (route) => { if (++gets === 1) await route.fulfill(NO_ANSWER); else await route.fallback() })
+    await n.page.goto('about:blank')
+    await n.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify({ ...signin, state: 'I-2' })).toString('base64url'))
+    await n.page.waitForSelector('#notice-unchecked:not([hidden])')
+    assert.deepEqual([await n.page.isHidden('#signin'), await n.page.isHidden('#recovery-notice')], [false, true])
+    await n.page.click('#signin-button')
+    await n.page.waitForFunction(() => document.getElementById('error').textContent !== '')
+    assert.match(await n.page.textContent('#error'), /^Not ready on this computer yet\. Ready (in about \d+ minutes?|on .+)\.$/)
+    assert.doesNotMatch(await n.page.textContent('#error'), /stop|Not you\?/i)
+    assert.deepEqual([await n.page.isHidden('#recovery-notice'), await n.page.isHidden('#notice-stop')], [false, true])
+    await n.page.unroute(`**${path}`)
     await n.page.goto('about:blank')
     await n.page.goto(t.site.origin + '/id/')
     await t.page.bringToFront()
