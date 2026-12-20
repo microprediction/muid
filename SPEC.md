@@ -1148,7 +1148,8 @@ one of its audiences, or a batch of them, each once), with `seal_to`, is answere
 payload is what is signed as ever, and any other request is a third party's. A browser may allow one passkey call to
 a press (Safari): a signing refused with `NotAllowedError` after the same press made or found the passkey waits for one
 more press of its own, which signs the same reviewed bytes, with the same prf input, from the request as read when the
-page loaded; the page never presses it, nothing is retried, and any other refusal is said as before. The subject and `seal_to` are the
+page loaded, unless the witness, asked again as the wait begins, now says of a recovery what it did not then (then
+that is said, and nothing signed); the page never presses it, nothing is retried, and any other refusal is said as before. The subject and `seal_to` are the
 requester's choice and nothing is shown, so `return` is all that binds a first-party answer to the app: its return page
 keeps an answer only if it issued its `state` in that browser and holds its subject and seal keys, keeps or logs
 nothing before, and before those checks passes nothing to another window (its opener, parent or top), and after them

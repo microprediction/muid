@@ -647,17 +647,28 @@ async function signDelegation (spent = false) {
     if (pending.delegation !== r) return // nor is a late refusal of what was withdrawn
     // A browser may allow one passkey call to a press (Safari): one refused after this press's first is not taken as
     // a cancel. The same signing, of what was reviewed, waits for a press of its own (signin-sign); nothing is retried.
-    if (spent && e.name === 'NotAllowedError') { $('signin-again').hidden = false; show() } else fail(e)
+    if (spent && e.name === 'NotAllowedError') awaitPress()
+    else fail(e)
   }
 }
 $('sign').addEventListener('click', () => signDelegation())
-// That press: the review kept, signed as it would have been; the page never presses it, nor reads the request again.
+// What the page said of a recovery when it began to wait for that press, and the witness asked again (R2): a press
+// checks it with nothing awaited before the passkey, as proceed does with what it has.
+let waited = null
+function awaitPress () {
+  waited = told()
+  notice()
+  $('signin-again').hidden = false
+  show()
+}
+// That press: the review kept, signed as it would have been, unless a recovery is said that was not then; the page
+// never presses it, nor reads the request again.
 $('signin-sign').addEventListener('click', () => {
   // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent while the document stops clicks in hidden parts
   if (!activeSignin() || $('signin-again').hidden) return
   $('signin-again').hidden = true
   show()
-  signDelegation()
+  if (!unsaid(waited)) signDelegation()
 })
 
 // The sign-in view's button. With no identity here, the passkey the platform offers for this site is asked first,
@@ -685,6 +696,16 @@ async function discover () {
 }
 // What the page says of a recovery of the root held: the notice's record, that the witness could not be asked, or nothing.
 const told = () => isFor(unchecked) ? 'unchecked' : isFor(noticed) ? noticed.state.recovering.record : null
+// Whether the page says of a recovery what it did not say at `before`: if so that is said, to be signed past by another
+// press, and true.
+function unsaid (before) {
+  const now = told()
+  if (now === null || now === before) return false
+  const incoming = now !== 'unchecked' && !noticed.state.roots.includes(root.id) ? recoveryIncomingOf(noticed.state, Date.now()) : null // the passkey the reset adds
+  fail(new Error(now === 'unchecked' ? "Couldn't check your account just now. Ask again, or press the button again to sign in."
+    : incoming !== null ? `${incoming.what} ${incoming.when}` : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
+  return true
+}
 // `before`: what was said when the button was pressed. The witness is asked about a recovery of the root before
 // anything is signed, and what it says that was not said then is shown, not passed over: the person signs in with
 // another press (R2, scenarios 107-108; the page leaves once it has signed).
@@ -694,13 +715,7 @@ async function proceed (before, spent) {
   // A check another overtook (a second press, a change in another tab) kept no answer: the latest is awaited (#255).
   notice()
   for (let p; p !== latest;) { p = latest; await p }
-  const now = told()
-  if (now !== null && now !== before) {
-    const incoming = now !== 'unchecked' && !noticed.state.roots.includes(root.id) ? recoveryIncomingOf(noticed.state, Date.now()) : null // the passkey the reset adds
-    fail(new Error(now === 'unchecked' ? "Couldn't check your account just now. Ask again, or press the button again to sign in."
-      : incoming !== null ? `${incoming.what} ${incoming.when}` : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
-    return
-  }
+  if (unsaid(before)) return
   if (unregistered()) {
     await register()
     if (unregistered()) return
