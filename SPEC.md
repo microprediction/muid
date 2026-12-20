@@ -1145,7 +1145,10 @@ audiences in its order, scopes among its own and a lifetime within its days; an 
 the person's, shown and not sent. The deployment may list its own apps (`MUID_FIRST_PARTY`: agent, audiences, scopes,
 days up to 30, exact return addresses; never taken from a request). A sign-in request that is exactly one of them (for
 one of its audiences, or a batch of them, each once), with `seal_to`, is answered by one press under the app's name, its secret always given, without the consent view; the exact
-payload is what is signed as ever, and any other request is a third party's. The subject and `seal_to` are the
+payload is what is signed as ever, and any other request is a third party's. A browser may allow one passkey call to
+a press (Safari): a signing refused with `NotAllowedError` after the same press made or found the passkey waits for one
+more press of its own, which signs the same reviewed bytes, with the same prf input, from the request as read when the
+page loaded; the page never presses it, nothing is retried, and any other refusal is said as before. The subject and `seal_to` are the
 requester's choice and nothing is shown, so `return` is all that binds a first-party answer to the app: its return page
 keeps an answer only if it issued its `state` in that browser and holds its subject and seal keys, keeps or logs
 nothing before, and before those checks passes nothing to another window (its opener, parent or top), and after them
