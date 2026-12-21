@@ -36,8 +36,10 @@ const TWINS = [
   ['kept-before-logged', 'a holding is kept without its outbox, before the log has taken what it signed', [['return { entry: { ...e, outbox: { entry: { ...s.entry, at: now, logged: e?.logged }, texts: s.texts } }, value: { staged: s.value } }', 'return { entry: { ...s.entry, at: now, logged: e?.logged }, value: { staged: s.value } }']], 'service.js'],
   ['head-unlogged-served', 'a head no published checkpoint holds is served (with a cosigner down, an uncosigned head)', [['const shown = size > current.index ? current : entry.served', 'const shown = current']], 'service.js'],
   ['stand-in-after-change', 'the head served before stands in after a change (a revocation hidden behind it)', [['return texts.length === 0 ? { entry: { held: a.held }, value } : { entry: { held: a.held }, texts, value }', 'return texts.length === 0 ? { entry: { held: a.held, served: entry?.served }, value } : { entry: { held: a.held, served: entry?.served }, texts, value }']], 'service.js'],
-  ['unpublished-re-signed', 'a head the log has not published is re-signed for its age, a newer one readers cannot be shown', [[' || h.index >= published))', '))']], 'service.js'],
+  ['unpublished-re-signed', 'a head the log has not published is re-signed for its age, a newer one readers cannot be shown', [[' || h.index >= published || unshown))', ' || unshown))']], 'service.js'],
   ['no-stand-in', 'nothing stands in while a head replaced for its age alone is unpublished: readers go without', [['const shown = size > current.index ? current : entry.served', 'const shown = size > current.index ? current : undefined']], 'service.js'],
+  ['unshown-replaced', 'a published head is replaced before it is shown: a log slower than headInterval has the first head stand in for ever', [[' || h.index >= published || unshown))', ' || h.index >= published))']], 'service.js'],
+  ['shown-however-old', 'a head is served however old: one standing in after an idle spell, which readers refuse', [['if (shown === undefined || !(clock() - shown.at < maxHeadAge)) return', 'if (shown === undefined) return']], 'service.js'],
   ['served-after-race', 'a head is kept as served though a change replaced it while it was read', [['const served = shown === current && e.head?.text === text ?', 'const served = shown === current ?']], 'service.js'],
   ['reads-write', 'every read writes the holdings, though it brings nothing new', [['        if (logged === e.logged && served?.text === e.served?.text) return {}\n', '']], 'service.js'],
   ['log-behind-served', 'a log shorter than what was served for the identity is not said to be behind', [["        if (size < last.size) return refusal(503, 'log-behind')\n", '']], 'service.js'],
@@ -212,7 +214,7 @@ test('witness broken twins', { timeout: 5_400_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 136, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 138, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -221,7 +223,7 @@ test('witness broken twins', { timeout: 5_400_000 }, async (t) => {
       assert.ok(r.pass >= 25, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 136, 'twin count')
+    assert.equal(jobs.length, 138, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

@@ -18,9 +18,11 @@ const DELEGATION = envelope.wrap(del.payload, { root: make({ covers: [del.id], s
   subject: hex(ed25519.sign(Buffer.concat([Buffer.from('muid/v1/accept\n'), Buffer.from(del.id, 'hex')]), APP)) })
 
 const URL_ = 'https://witness.example'
+// (maxHeadAge, given as the origin gives it, governs only a log that publishes checkpoints: heads here are reused for
+// headInterval alone.)
 function setup ({ log = memoryLog(), holdings = memoryHoldings(), headInterval = 60 } = {}) {
   let now = BASE
-  const svc = witnessService({ witness: w, holdings, log, clock: () => now, headInterval })
+  const svc = witnessService({ witness: w, holdings, log, clock: () => now, headInterval, maxHeadAge: 3600 })
   const call = async (method, path, body) => {
     const init = { method, headers: { 'content-type': 'application/json' } }
     if (body !== undefined) init.body = typeof body === 'string' ? body : JSON.stringify(body)
