@@ -3,6 +3,12 @@
 // changed only inside `holdings.update`, which serialises changes to one identity; every record the witness signs is
 // appended to `log` before the holding that contains it is kept, so nothing is served that the log did not take.
 // The log is the transparency log's (Tessera, research/witness-tlog.md); memoryLog stands in for it in tests.
+// With a log that publishes checkpoints (one that has `checkpoint`), a head is served only with its place in it: the
+// log's published checkpoint, which a log with a witness policy publishes only once cosigned, the head's inclusion
+// proof against it and, asked for, the proof that it extends an earlier one (W2). A log that goes back or forks
+// from what was served for an identity serves it no head, and says so.
+import { verifyConsistency } from '../src/merkle.js'
+
 const ID = /^[0-9a-f]{64}$/
 const IDENTITY_PATH = /^\/v1\/identities\/([0-9a-f]{64})\/(records|head)$/
 const MAX_BODY = 131072 // bytes: two envelopes of the largest payload, with room
@@ -18,6 +24,17 @@ class Unavailable extends Error {
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const refusal = (status, reason) => json(status, { ok: false, reason })
+// Bytes as hex and back, and a checkpoint line's base64 (undefined if it is not 32 bytes).
+const hexOf = (b) => b === undefined ? undefined : Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+const bytes = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16))
+function base64 (text) {
+  try {
+    const b = Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+    return b.length === 32 ? b : undefined
+  } catch {
+    return undefined
+  }
+}
 const isTime = (x) => Number.isSafeInteger(x) && x >= 0
 
 // The request body as UTF-8 text, read only up to `max` bytes: undefined past them, the rest never read.
@@ -45,22 +62,27 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
     throw new TypeError('service configuration must hold witness, holdings, log, clock and a non-negative headInterval')
   }
 
-  // Appends each text to the log, in order; the caller keeps nothing if this throws.
+  // Appends each text to the log, in order, and gives the index of each; the caller keeps nothing if this throws.
   async function append (texts) {
+    const at = []
     try {
-      for (const t of texts) await log.append(t)
+      for (const t of texts) at[at.length] = await log.append(t)
     } catch {
       throw new Unavailable('log')
     }
+    return at
   }
 
   // An entry as the log has it. Records signed but not yet known to be logged wait in the entry's outbox; they are
   // appended (again, if need be: the same texts) before anything else is done for the identity, so a lost answer
   // from the log never leads the witness to sign a rival instead.
+  // A head waiting in the outbox is kept with the index the log gave it.
   async function settle (entry) {
     if (entry?.outbox === undefined) return entry
-    await append(entry.outbox.texts)
-    return entry.outbox.entry
+    const at = await append(entry.outbox.texts)
+    const e = entry.outbox.entry
+    const i = e.head === undefined ? -1 : entry.outbox.texts.lastIndexOf(e.head.text)
+    return i < 0 ? e : { ...e, head: { ...e.head, index: at[i] } }
   }
 
   // Runs `step(entry, now)` on the identity's logged entry, inside its update. A step that signs nothing returns
@@ -74,8 +96,9 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
       const at = e?.at ?? 0
       const now = Math.max(clock(), at)
       const s = step(e, now)
-      if (s.texts === undefined) return { entry: s.entry === undefined ? e : { ...s.entry, at }, value: { done: s.value } }
-      return { entry: { ...e, outbox: { entry: { ...s.entry, at: now }, texts: s.texts } }, value: { staged: s.value } }
+      // The checkpoint last served for the identity (W2) is kept through every change, as `at` is.
+      if (s.texts === undefined) return { entry: s.entry === undefined ? e : { ...s.entry, at, logged: e?.logged }, value: { done: s.value } }
+      return { entry: { ...e, outbox: { entry: { ...s.entry, at: now, logged: e?.logged }, texts: s.texts } }, value: { staged: s.value } }
     })
     if (r.staged === undefined) return r.done
     await holdings.update(identity, async (entry) => ({ entry: await settle(entry) }))
@@ -104,14 +127,51 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
   }
 
   // The current head, reused while it is younger than headInterval and nothing has changed since it was signed.
-  function head (identity) {
-    return commit(identity, (entry, now) => {
+  async function head (identity, since) {
+    const v = await commit(identity, (entry, now) => {
       if (entry === undefined) return { value: refusal(404, 'unknown-identity') }
-      if (entry.head !== undefined && now - entry.head.at < headInterval) return { value: json(200, { head: entry.head.text }) }
+      if (entry.head !== undefined && now - entry.head.at < headInterval) return { value: entry.head.text }
       const text = witness.head(entry.held, now)
       if (text === undefined) return { value: refusal(409, 'no-head') }
-      return { entry: { held: entry.held, head: { text, at: now } }, texts: [text], value: json(200, { head: text }) }
+      return { entry: { held: entry.held, head: { text, at: now } }, texts: [text], value: text }
     })
+    if (typeof v !== 'string') return v // a refusal
+    if (typeof log.checkpoint !== 'function') return json(200, { head: v })
+    return logged(identity, v, since)
+  }
+
+  // W2: the head with its place in the log, or 503 with why not: `unlogged` until a published checkpoint holds it
+  // (one cosigned, with a witness policy; B down, none), `log-behind` or `log-forked` if the log is not an extension
+  // of the one last served for this identity (its store lost or replaced: a new tree under the same key is refused
+  // by its cosigners too; recovery is a new log key). `since`: a checkpoint size the reader holds, to prove from.
+  async function logged (identity, text, since) {
+    let r
+    try {
+      const entry = await holdings.get(identity)
+      const index = entry?.head?.text === text ? entry.head.index : undefined
+      if (!isTime(index)) return refusal(503, 'unlogged')
+      const checkpoint = await log.checkpoint()
+      const [, sizeLine, rootLine] = checkpoint.split('\n')
+      const size = /^(?:0|[1-9][0-9]*)$/.test(sizeLine) ? Number(sizeLine) : NaN
+      const root = hexOf(base64(rootLine))
+      if (!isTime(size) || root === undefined) return refusal(503, 'log')
+      if (size <= index) return refusal(503, 'unlogged')
+      const last = entry.logged
+      if (last !== undefined) {
+        if (size < last.size) return refusal(503, 'log-behind')
+        const proof = await log.consistencyProof(last.size, size)
+        if (!verifyConsistency({ size1: last.size, size2: size, root1: bytes(last.root), root2: bytes(root), proof })) return refusal(503, 'log-forked')
+      }
+      if (since !== undefined && since > size) return refusal(409, 'since')
+      r = { head: text, index, checkpoint, proof: (await log.inclusionProof(index, size)).map(hexOf) }
+      if (since !== undefined) r.consistency = (await log.consistencyProof(since, size)).map(hexOf)
+      if (last === undefined || size > last.size) {
+        await holdings.update(identity, async (e) => ({ entry: e === undefined ? undefined : { ...e, logged: { size, root } } }))
+      }
+    } catch {
+      return refusal(503, 'log')
+    }
+    return json(200, r)
   }
 
   async function records (identity) {
@@ -145,7 +205,10 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
     const m = IDENTITY_PATH.exec(pathname)
     if (m !== null) {
       if (request.method !== 'GET') return refusal(405, 'method')
-      return m[2] === 'head' ? head(m[1]) : records(m[1])
+      if (m[2] === 'records') return records(m[1])
+      const since = new URL(request.url).searchParams.get('since')
+      if (since !== null && !/^(?:0|[1-9][0-9]*)$/.test(since)) return refusal(400, 'since')
+      return head(m[1], since === null ? undefined : Number(since))
     }
     if (pathname !== '/v1/records' && pathname !== '/v1/revocations' && pathname !== '/v1/delegations') return refusal(404, 'not-found')
     if (request.method !== 'POST') return refusal(405, 'method')

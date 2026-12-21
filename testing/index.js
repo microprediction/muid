@@ -194,9 +194,10 @@ export function testIdentity ({ seed = 'muid testing', rpId = 'id.test', origin 
     passkey: (name) => { const k = passkey(name); return { root: k.root, rootText: k.rootText } }, change, recover, advance, records }
 }
 
-// An in-memory transparency log with the interface of `tesseraLog` (append, checkpoint, inclusionProof): RFC 9162
+// An in-memory transparency log with the interface of `tesseraLog` (append, checkpoint, inclusionProof,
+// consistencyProof): RFC 9162
 // trees, and C2SP checkpoints signed by a log key and cosigned by one witness key at the clock's time.
-//   { append(text), checkpoint(), inclusionProof(index, size), entries(), checkpoints }
+//   { append(text), checkpoint(), inclusionProof(index, size), consistencyProof(size1, size2), entries(), checkpoints }
 // `checkpoints` is the matching configuration for `verifyCheckpoint`, and the `log` of `verifyReceipt`'s context.
 export function testLog ({ seed = 'muid testing', origin = 'log.test/muid', clock = wallClock } = {}) {
   // A signed note's key: its id is the first four bytes of SHA-256(name, 0x0A, type, public key).
@@ -236,6 +237,17 @@ export function testLog ({ seed = 'muid testing', origin = 'log.test/muid', cloc
     async inclusionProof (index, size) {
       if (!(Number.isInteger(index) && Number.isInteger(size) && index >= 0 && index < size && size <= entries.length)) throw new RangeError('muid/testing: no such entry at that size')
       return path(index, leaves(size))
+    },
+    // RFC 9162 §2.1.4.1: that the tree of size1 entries is a prefix of the tree of size2.
+    async consistencyProof (size1, size2) {
+      if (!(Number.isInteger(size1) && Number.isInteger(size2) && size1 >= 0 && size1 <= size2 && size2 <= entries.length)) throw new RangeError('muid/testing: no such sizes')
+      if (size1 === 0 || size1 === size2) return []
+      const sub = (m, h, whole) => {
+        if (m === h.length) return whole ? [] : [rootOf(h)]
+        const k = split(h.length)
+        return m <= k ? [...sub(m, h.slice(0, k), whole), rootOf(h.slice(k))] : [...sub(m - k, h.slice(k), false), rootOf(h.slice(0, k))]
+      }
+      return sub(size1, leaves(size2), true)
     },
     checkpoints: Object.freeze({ origin, log: log.vkey, cosigners: Object.freeze([cosigner.vkey]), quorum: 1 }),
   }

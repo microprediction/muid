@@ -10,6 +10,7 @@
   "exports": {
     "./verifier": "./src/verifier.js",
     "./receipt": "./src/receipt.js",
+    "./logged": "./src/logged.js",
     "./checkpoint": "./src/note.js",
     "./merkle": "./src/merkle.js",
     "./envelope": "./src/envelope.js",

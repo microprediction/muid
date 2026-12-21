@@ -9,6 +9,7 @@ const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.ur
 const SURFACE = {
   './verifier': ['verifier'],
   './receipt': ['verifyReceipt'],
+  './logged': ['verifyLoggedHead'],
   './checkpoint': ['verifyCheckpoint', 'verifyNote'],
   './merkle': ['leafHash', 'verifyConsistency', 'verifyInclusion'],
   './envelope': ['EnvelopeError', 'MAX_PAYLOAD', 'open', 'seal', 'signedBytes', 'wrap'],

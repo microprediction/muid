@@ -7,8 +7,9 @@ import { join, relative } from 'node:path'
 
 const SRC = new URL('../../src/', import.meta.url).pathname
 // Raised from 2100 for R11 (recovery parties), decided for version 1; from 2220 for a log's own entry form in
-// receipts (C2), approved 2026-12-05.
-const LINE_BUDGET = 2245
+// receipts (C2), approved 2026-12-05; from 2245 for W2's logged heads (src/logged.js: a second witness that cosigns
+// the first's log, D1 as ruled 2026-12-21 on WitnessCosign.tla; W2's muid side approved 2026-12-20).
+const LINE_BUDGET = 2330
 
 function files (dir) {
   return readdirSync(dir).flatMap((name) => {

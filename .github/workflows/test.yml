@@ -93,7 +93,7 @@ jobs:
           - >-
             tests/meta/demo-twins.test.mjs tests/meta/adapter-twins.test.mjs tests/meta/envelope-twins.test.mjs
             tests/meta/delegation-twins.test.mjs tests/meta/bytes-twins.test.mjs tests/meta/attestation-twins.test.mjs
-            tests/meta/assertion-twins.test.mjs tests/meta/receipt-twins.test.mjs
+            tests/meta/assertion-twins.test.mjs tests/meta/receipt-twins.test.mjs tests/meta/logged-twins.test.mjs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

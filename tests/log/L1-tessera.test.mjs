@@ -48,6 +48,23 @@ test('entries appended to Tessera are proved in its checkpoints, from its tiles'
     const at = (t) => merkle.verifyInclusion({ leafHash: merkle.leafHash(enc.encode(t)), index: indices[7], size: d.size, root: Buffer.from(d.root, 'hex'), proof })
     assert.equal(at(texts[7]), true)
     assert.equal(at(texts[8]), false)
+    // W2: the later checkpoint extends each earlier one, proved from the tiles (RFC 9162 §2.1.4); not the other way,
+    // and not from a root of another tree.
+    for (const [x, y] of [[c, d], [first, d], [first, c]]) {
+      const p = await log.consistencyProof(x.size, y.size)
+      assert.equal(merkle.verifyConsistency({ size1: x.size, size2: y.size, root1: Buffer.from(x.root, 'hex'), root2: Buffer.from(y.root, 'hex'), proof: p }), true, `${x.size} to ${y.size}`)
+    }
+    for (const size of [1, 2, 3, 255, 256, 257, 299]) {
+      const p = await log.consistencyProof(size, d.size)
+      const other = await log.consistencyProof(size, c.size)
+      assert.equal(merkle.verifyConsistency({ size1: c.size, size2: d.size, root1: Buffer.from(c.root, 'hex'), root2: Buffer.from(d.root, 'hex'), proof: p }), false, `from ${size} is not from 300`)
+      assert.equal(p.length > 0 && other.length > 0, true)
+    }
+    const p = await log.consistencyProof(c.size, d.size)
+    assert.equal(merkle.verifyConsistency({ size1: c.size, size2: d.size, root1: Buffer.from(d.root, 'hex'), root2: Buffer.from(d.root, 'hex'), proof: p }), false)
+    assert.deepEqual(await log.consistencyProof(d.size, d.size), [])
+    assert.deepEqual(await log.consistencyProof(0, d.size), [])
+    await assert.rejects(log.consistencyProof(d.size, c.size), RangeError)
   } finally {
     await l.stop()
   }
