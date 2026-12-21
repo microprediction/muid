@@ -13,7 +13,14 @@ const { verifyLoggedHead } = loggedModule
 const WINDOW_S = 600
 const HEAD = `/v1/identities/${IDENTITY}/head`
 
-function setup ({ headInterval = 0 } = {}) {
+// The root (hex) of the tree of these entries, as a log with them publishes it.
+async function rootOf (entries) {
+  const l = testLog()
+  for (const t of entries) await l.append(t)
+  return Buffer.from((await l.checkpoint()).split('\n')[2], 'base64').toString('hex')
+}
+
+function setup ({ headInterval = 0, holdings = (h) => h } = {}) {
   let now = BASE
   const clock = () => now
   let log = testLog({ clock })
@@ -24,7 +31,7 @@ function setup ({ headInterval = 0 } = {}) {
     inclusionProof: (i, n) => log.inclusionProof(i, n),
     consistencyProof: (a, b) => log.consistencyProof(a, b),
   }
-  const svc = witnessService({ witness: w, holdings: memoryHoldings(), log: live, clock, headInterval })
+  const svc = witnessService({ witness: w, holdings: holdings(memoryHoldings()), log: live, clock, headInterval })
   const get = async (path) => {
     const res = await svc.handle(new Request('https://witness.example' + path))
     return { status: res.status, body: await res.json() }
@@ -86,6 +93,123 @@ test('a head the log has not published in a checkpoint (its cosigner not answeri
   assert.deepEqual(await s.get(HEAD), { status: 503, body: { ok: false, reason: 'unlogged' } })
 })
 
+test('a head replaced for its age alone: the one served before stands in until the log publishes it, which is not re-signed meanwhile; after a change none stands in', async () => {
+  const s = setup()
+  await s.submit('root', rootText('a'))
+  const first = (await s.get(HEAD)).body
+  assert.equal(verifyLoggedHead(first, s.ctx()).ok, true)
+  // The cosigner stops answering: the log takes entries, and publishes the checkpoint it had.
+  const inner = s.log()
+  const frozen = await inner.checkpoint()
+  s.replace(() => ({ ...inner, checkpoint: async () => frozen }))
+  s.at(BASE + 10)
+  const standIn = await s.get(HEAD)
+  assert.equal(standIn.status, 200)
+  assert.equal(standIn.body.head, first.head, 'the head served before, not the new one')
+  assert.equal(verifyLoggedHead(standIn.body, s.ctx()).ok, true)
+  const appended = inner.entries().length
+  assert.equal(appended, first.index + 2, 'a new head was signed and appended')
+  s.at(BASE + 20)
+  assert.equal((await s.get(HEAD)).body.head, first.head)
+  assert.equal(inner.entries().length, appended, 'and, unpublished, it is not re-signed for its age')
+  // Published: the new head is served, and stands in from then on.
+  s.replace(() => inner)
+  const next = await s.get(HEAD)
+  assert.equal(next.status, 200)
+  assert.notEqual(next.body.head, first.head)
+  assert.ok(next.body.index >= appended - 1, 'a head signed since')
+  assert.equal(verifyLoggedHead(next.body, s.ctx()).ok, true)
+  // A change: what was served no longer says what is held, so nothing stands in for the head that does.
+  const frozen2 = await inner.checkpoint()
+  s.replace(() => ({ ...inner, checkpoint: async () => frozen2 }))
+  assert.equal((await s.submit('membership', signed('membership', M2, 'a'))).status, 200)
+  assert.deepEqual(await s.get(HEAD), { status: 503, body: { ok: false, reason: 'unlogged' } })
+  s.replace(() => inner)
+  const changed = await s.get(HEAD)
+  assert.equal(changed.status, 200)
+  assert.equal(verifyLoggedHead(changed.body, s.ctx()).ok, true)
+})
+
+test('a log that cannot be read, or publishes what is not a checkpoint, serves no head: 503 log', async () => {
+  const LOG = { status: 503, body: { ok: false, reason: 'log' } }
+  const fresh = async (checkpoint) => {
+    const s = setup()
+    await s.submit('root', rootText('a'))
+    const inner = s.log()
+    s.replace(() => ({ ...inner, checkpoint: () => checkpoint(inner) }))
+    return s
+  }
+  assert.deepEqual(await (await fresh(async () => { throw new Error('down') })).get(HEAD), LOG, 'unreadable')
+  // A size not in the C2SP form (a leading zero, a trailing space, no digits), or a root of no 32 bytes; asked first,
+  // and asked after a head was served.
+  const edits = [[(n) => `0${n}`, (r) => r], [(n) => `${n} `, (r) => r], [() => 'x', (r) => r], [(n) => n, () => 'AAAA']]
+  for (const [i, [size, root]] of edits.entries()) {
+    const bad = async (inner) => { const [o, n, r, ...rest] = (await inner.checkpoint()).split('\n'); return [o, size(n), root(r), ...rest].join('\n') }
+    assert.deepEqual(await (await fresh(bad)).get(HEAD), LOG, `first, ${i}`)
+    let broken = false
+    const s = await fresh(async (inner) => broken ? bad(inner) : inner.checkpoint())
+    assert.equal((await s.get(HEAD)).status, 200)
+    broken = true
+    s.at(BASE + 1)
+    assert.deepEqual(await s.get(HEAD), LOG, `after, ${i}`)
+  }
+  // A size of two digits and more is one; so is a since of two digits.
+  const s = setup()
+  await s.submit('root', rootText('a'))
+  for (let i = 0; i < 10; i++) await s.log().append('other ' + i)
+  const r = await s.get(`${HEAD}?since=10`)
+  assert.equal(r.status, 200)
+  assert.equal(verifyLoggedHead(r.body, s.ctx({ last: { size: 10, root: await rootOf(s.log().entries().slice(0, 10)) } })).ok, true)
+})
+
+// (Writes that change the entry are counted: the service's commit puts back the entry it was given, unchanged.)
+test('a read that brings nothing new writes nothing; one that does keeps the larger checkpoint, so a log taken back part way is caught', async () => {
+  let writes = 0
+  const s = setup({ headInterval: 60, holdings: (h) => ({ ...h, update: (id, fn) => h.update(id, async (e) => { const r = await fn(e); if (r.entry !== undefined && r.entry !== e) writes++; return r }) }) })
+  await s.submit('root', rootText('a'))
+  assert.equal((await s.get(HEAD)).status, 200)
+  const before = writes
+  assert.equal((await s.get(HEAD)).status, 200)
+  assert.equal(writes, before, 'the same head at the same checkpoint')
+  // The log grows (other identities' entries): the same head, at the larger checkpoint, which is kept.
+  const inner = s.log()
+  const small = inner.entries().length
+  for (let i = 0; i < 4; i++) await inner.append('other ' + i)
+  assert.equal((await s.get(HEAD)).status, 200)
+  assert.equal(writes, before + 1)
+  // The log now publishes a checkpoint between the two (its store restored from a copy): behind what was served.
+  s.replace((clock) => { const l = testLog({ clock }); for (const t of inner.entries().slice(0, small + 2)) l.append(t); return l })
+  assert.deepEqual(await s.get(HEAD), { status: 503, body: { ok: false, reason: 'log-behind' } })
+})
+
+test('a head replaced between its signing and its serving (another request\'s) is not served for it, nor kept as served: 503 unlogged', async () => {
+  let moved = false
+  let gone = false
+  const s = setup({ holdings: (h) => ({ ...h, get: async (id) => { const e = await h.get(id); return gone ? { ...e, head: undefined } : moved && e?.head ? { ...e, head: { ...e.head, text: 'another' } } : e } }) })
+  await s.submit('root', rootText('a'))
+  assert.equal((await s.get(HEAD)).status, 200)
+  moved = true
+  s.at(BASE + 1)
+  assert.deepEqual(await s.get(HEAD), { status: 503, body: { ok: false, reason: 'unlogged' } })
+  // Or removed by a change, with none signed since.
+  gone = true
+  s.at(BASE + 2)
+  assert.deepEqual(await s.get(HEAD), { status: 503, body: { ok: false, reason: 'unlogged' } })
+  // A change lands while a head is being served: the entry it writes to holds no head then, and nothing is kept as served.
+  let store
+  // (The service reads the entry, then writes what it served: the write after that read is shown the entry with no
+  // head, as a change would leave it; the head is put back, so the next read is of the same head and checkpoint.)
+  let armed = false
+  let races = 1
+  const t = setup({ headInterval: 60, holdings: (h) => { store = h; return { ...h, get: async (id) => { armed = true; return h.get(id) }, update: (id, fn) => h.update(id, async (e) => { const raced = armed && races > 0 && e?.head !== undefined; if (raced) races--; armed = false; if (!raced) return fn(e); const r = await fn({ ...e, head: undefined }); return r.entry === undefined ? r : { ...r, entry: { ...r.entry, head: e.head } } }) } } })
+  await t.submit('root', rootText('a'))
+  assert.equal((await t.get(HEAD)).status, 200)
+  assert.equal((await store.get(IDENTITY)).served, undefined)
+  // The next read, at the same checkpoint, serves the head and keeps it as served.
+  assert.equal((await t.get(HEAD)).status, 200)
+  assert.equal(typeof (await store.get(IDENTITY)).served?.text, 'string')
+})
+
 test('a log that goes back, or forks, from what was served for the identity serves it no head, and says which', async () => {
   const s = setup()
   await s.submit('root', rootText('a'))
@@ -137,12 +261,32 @@ test('the reader refuses: a head that does not verify, a checkpoint not cosigned
   assert.equal(verifyLoggedHead({ ...r2, proof: ['zz'] }, s.ctx()).reason, 'inclusion')
   assert.equal(verifyLoggedHead({ ...r2, proof: 'x' }, s.ctx()).reason, 'inclusion')
   assert.equal(verifyLoggedHead({ ...r2, proof: Array(65).fill('0'.repeat(64)) }, s.ctx()).reason, 'inclusion')
+  // The right hashes, but not as lowercase hex (a lax decoder reads 'W' as 0), or not in an array, are no proof.
+  const disguise = (h) => h.replace(/[0-9]/, (d) => String.fromCharCode(87 + Number(d)))
+  assert.equal(verifyLoggedHead({ ...r2, proof: [disguise(r2.proof[0]), ...r2.proof.slice(1)] }, s.ctx()).reason, 'inclusion')
+  assert.equal(verifyLoggedHead({ ...r2, proof: { ...r2.proof, length: r2.proof.length } }, s.ctx()).reason, 'inclusion')
+  // A proof's length must be an array's: a proxy's that says -1 or '0' is no proof, even of a one-entry tree, whose
+  // proof is empty.
+  assert.deepEqual(r.proof, [])
+  const lying = (length) => new Proxy([], { get: (t, k, rcv) => k === 'length' ? length : Reflect.get(t, k, rcv) })
+  for (const n of [-1, '0']) assert.equal(verifyLoggedHead({ ...r, proof: lying(n) }, s.ctx()).reason, 'inclusion', String(n))
+  // At most 64 hashes are read: of 64, the first is; of 65, none.
+  const reads = (n) => {
+    let read = 0
+    const p = new Proxy(Array(n).fill('0'.repeat(64)), { get: (t, k, rcv) => { if (k === '0') read++; return Reflect.get(t, k, rcv) } })
+    assert.equal(verifyLoggedHead({ ...r2, proof: p }, s.ctx()).reason, 'inclusion')
+    return read
+  }
+  assert.deepEqual([reads(64), reads(65)], [1, 0])
   // Consistency: none given, one given that is wrong, a last ahead of it (going back), and a last of another tree.
   const last = verifyLoggedHead(r, s.ctx()).checkpoint
   assert.equal(verifyLoggedHead(r2, s.ctx({ last })).reason, 'consistency', 'no proof given')
   const since = (await s.get(`${HEAD}?since=${last.size}`)).body
   assert.equal(verifyLoggedHead(since, s.ctx({ last })).ok, true)
   assert.equal(verifyLoggedHead({ ...since, consistency: ['0'.repeat(64)] }, s.ctx({ last })).reason, 'consistency')
+  assert.equal(verifyLoggedHead({ ...since, consistency: [disguise(since.consistency[0]), ...since.consistency.slice(1)] }, s.ctx({ last })).reason, 'consistency')
+  // The checkpoint the reader holds, given again with no proof: an empty one proves it.
+  assert.equal(verifyLoggedHead(r2, s.ctx({ last: verifyLoggedHead(r2, s.ctx()).checkpoint })).ok, true)
   const ahead = verifyLoggedHead(since, s.ctx({ last })).checkpoint
   assert.equal(verifyLoggedHead(r, s.ctx({ last: ahead })).reason, 'consistency', 'going back')
   assert.equal(verifyLoggedHead(since, s.ctx({ last: { size: last.size, root: 'f'.repeat(64) } })).reason, 'consistency', 'another tree')
@@ -153,15 +297,27 @@ test('configuration is checked: a verifier, a log with at least one cosigner, a 
   await s.submit('root', rootText('a'))
   const r = (await s.get(HEAD)).body
   const c = s.ctx()
-  for (const [name, bad] of [
-    ['no verifier', { ...c, verifier: undefined }],
-    ['no log', { ...c, log: undefined }],
-    ['no cosigner needed', { ...c, log: { ...c.log, quorum: 0 } }],
-    ['a window not of seconds', { ...c, maxCosignAge: 1.5 }],
-    ['a window negative', { ...c, maxCosignAge: -1 }],
-    ['last not a checkpoint', { ...c, last: { size: 1 } }],
-    ['last of no size', { ...c, last: { size: -1, root: '0'.repeat(64) } }],
-    ['not an object', null],
-  ]) assert.throws(() => verifyLoggedHead(r, bad), TypeError, name)
-  assert.throws(() => verifyLoggedHead(null, c), TypeError)
+  const VERIFIER = 'context must hold a verifier'
+  const LOG = 'context must hold the log configuration'
+  const WINDOW = 'maxCosignAge must be a non-negative integer of seconds'
+  const LAST = 'last must be { size, root } of a checkpoint accepted before'
+  for (const [name, bad, message] of [
+    ['no verifier', { ...c, verifier: undefined }, VERIFIER],
+    ['a verifier with no verifyHead', { ...c, verifier: {} }, VERIFIER],
+    ['no log', { ...c, log: undefined }, LOG],
+    ['a log that is no object', { ...c, log: 'log.test/muid' }, LOG],
+    ['a log that is null', { ...c, log: null }, LOG],
+    ['no cosigner needed', { ...c, log: { ...c.log, quorum: 0 } }, 'a logged head needs at least one cosigner: the witness alone proves nothing here'],
+    ['a window not of seconds', { ...c, maxCosignAge: 1.5 }, WINDOW],
+    ['a window negative', { ...c, maxCosignAge: -1 }, WINDOW],
+    ['last not a checkpoint', { ...c, last: { size: 1 } }, LAST],
+    ['last of no size', { ...c, last: { size: -1, root: '0'.repeat(64) } }, LAST],
+    ['last of a root with more before it', { ...c, last: { size: 1, root: 'x' + '0'.repeat(64) } }, LAST],
+    ['last of a root with more after it', { ...c, last: { size: 1, root: '0'.repeat(64) + 'x' } }, LAST],
+    ['not an object', null, 'context must be an object'],
+    ['a primitive', 'context', 'context must be an object'],
+  ]) assert.throws(() => verifyLoggedHead(r, bad), { name: 'TypeError', message }, name)
+  // A malformed log configuration is refused before anything is read, a head that does not verify included.
+  assert.throws(() => verifyLoggedHead({ ...r, head: 'x' }, { ...c, log: { ...c.log, log: 'not a key' } }), TypeError)
+  for (const given of [null, 'x', undefined]) assert.throws(() => verifyLoggedHead(given, c), { name: 'TypeError', message: 'given must be an object' }, String(given))
 })

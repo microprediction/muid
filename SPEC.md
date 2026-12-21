@@ -615,7 +615,10 @@ that changes nothing, such as a record already held, leaves it as it is). **W2:*
 the head is served only with its place in it, `{ head, index, checkpoint, proof, consistency? }`: the head's entry
 index, the log's published checkpoint (a C2SP signed note, cosigned under the log's witness policy, so published only
 once cosigned), the head's RFC 9162 inclusion proof and, given `?since=<size>`, the proof that the checkpoint extends
-the tree of that size (hashes as hex). Until a published checkpoint holds the head the answer is 503 `unlogged`; a log
+the tree of that size (hashes as hex). Until a published checkpoint holds the head the answer is 503 `unlogged`, unless
+the head it replaced for its age alone, nothing having changed since, was served: that one is served until then (it says
+the same, at an earlier time), and a head the log has not published is not re-signed for its age; after a change,
+nothing stands in, so a reader may be told `unlogged` for as long as cosigning takes, and asks again. A log
 shorter than, or not an extension of, the checkpoint last served for the identity is 503 `log-behind` or `log-forked`
 (its store lost or replaced: a new tree under the same log key is refused by its cosigners as well; recovery is a new
 log key, pinned anew). The reader's check is `verifyLoggedHead` (`./logged`): the head as `verifyHead` checks it, the

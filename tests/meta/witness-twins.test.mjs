@@ -34,7 +34,12 @@ const TWINS = [
   ['signature-unchecked', "a root's signature is not verified on admission", [["return refuse('root-missing')\n    if (!checkRootAssertion(r.sig.assertion, { record: r.id, rpId, origin, key: k }).ok) return refuse('signature')\n", "return refuse('root-missing')\n"]]],
   ['revocation-signature-unchecked', "a root's revocation is not verified", [["const k = rootKeys(held).get(r.sig.root)\n      if (!checkRootAssertion(r.sig.assertion, { record: r.id, rpId, origin, key: k }).ok) return refuse('signature')\n", 'const k = rootKeys(held).get(r.sig.root)\n']]],
   ['kept-before-logged', 'a holding is kept without its outbox, before the log has taken what it signed', [['return { entry: { ...e, outbox: { entry: { ...s.entry, at: now, logged: e?.logged }, texts: s.texts } }, value: { staged: s.value } }', 'return { entry: { ...s.entry, at: now, logged: e?.logged }, value: { staged: s.value } }']], 'service.js'],
-  ['head-unlogged-served', 'a head no published checkpoint holds is served (with a cosigner down, an uncosigned head)', [["      if (size <= index) return refusal(503, 'unlogged')\n", '']], 'service.js'],
+  ['head-unlogged-served', 'a head no published checkpoint holds is served (with a cosigner down, an uncosigned head)', [['const shown = size > current.index ? current : entry.served', 'const shown = current']], 'service.js'],
+  ['stand-in-after-change', 'the head served before stands in after a change (a revocation hidden behind it)', [['return texts.length === 0 ? { entry: { held: a.held }, value } : { entry: { held: a.held }, texts, value }', 'return texts.length === 0 ? { entry: { held: a.held, served: entry?.served }, value } : { entry: { held: a.held, served: entry?.served }, texts, value }']], 'service.js'],
+  ['unpublished-re-signed', 'a head the log has not published is re-signed for its age, a newer one readers cannot be shown', [[' || h.index >= published))', '))']], 'service.js'],
+  ['no-stand-in', 'nothing stands in while a head replaced for its age alone is unpublished: readers go without', [['const shown = size > current.index ? current : entry.served', 'const shown = size > current.index ? current : undefined']], 'service.js'],
+  ['served-after-race', 'a head is kept as served though a change replaced it while it was read', [['const served = shown === current && e.head?.text === text ?', 'const served = shown === current ?']], 'service.js'],
+  ['reads-write', 'every read writes the holdings, though it brings nothing new', [['        if (logged === e.logged && served?.text === e.served?.text) return {}\n', '']], 'service.js'],
   ['log-behind-served', 'a log shorter than what was served for the identity is not said to be behind', [["        if (size < last.size) return refusal(503, 'log-behind')\n", '']], 'service.js'],
   ['log-fork-served', 'a log that is not an extension of what was served for the identity serves its head', [["root2: bytes(root), proof })) return refusal(503, 'log-forked')", "root2: bytes(root), proof })) {}"]], 'service.js'],
   ['logged-forgotten', 'the checkpoint served for an identity is forgotten when a head is signed', [['{ ...s.entry, at: now, logged: e?.logged }, texts: s.texts }', '{ ...s.entry, at: now }, texts: s.texts }']], 'service.js'],
@@ -43,7 +48,7 @@ const TWINS = [
   ['noop-drops-head', 'a resubmission that changes nothing drops the cached head', [['      if (entry !== undefined && a.held === entry.held) return { value }\n', '']], 'service.js'],
   ['state-replayed', "a holding's state is replayed for every submission", [['    let s = states.get(held)\n', '    let s\n']], 'witness.js'],
   ['queues-kept', "every identity's queue is kept for ever", [['if (queues.get(identity) === tail) queues.delete(identity)', 'if (queues.get(identity) === tail) queues.get(identity)']], 'service.js'],
-  ['head-kept-for-ever', 'a head is reused however old', [['now - entry.head.at < headInterval', 'true']], 'service.js'],
+  ['head-kept-for-ever', 'a head is reused however old', [['now - h.at < headInterval', 'true']], 'service.js'],
   ['head-unlogged', 'a head is served that the log did not take', [['texts: [text], value: text }', 'value: text }']], 'service.js'],
   ['body-unbounded', 'a request body of any size is read', [["    if (text === undefined) return { error: refusal(413, 'too-large') }\n", '']], 'service.js'],
   ['type-unfiltered', 'a type that may not be submitted reaches the witness', [["      if (!SUBMITTED.includes(b.type)) return refusal(422, 'type')\n", '']], 'service.js'],
@@ -207,7 +212,7 @@ test('witness broken twins', { timeout: 5_400_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 131, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 136, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -216,7 +221,7 @@ test('witness broken twins', { timeout: 5_400_000 }, async (t) => {
       assert.ok(r.pass >= 25, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 131, 'twin count')
+    assert.equal(jobs.length, 136, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

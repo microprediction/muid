@@ -3,7 +3,8 @@
   "testRunner": "tap",
   "tap": {
     "testFiles": [
-      "tests/witness/*.test.mjs"
+      "tests/witness/*.test.mjs",
+      "tests/logged/*.test.mjs"
     ]
   },
   "mutate": [

@@ -58,7 +58,16 @@ test('the demo: limited authority, continuity, lasting attribution, revocation, 
     const ws = witnessService({ witness: w, holdings: memoryHoldings(), log, clock: now, headInterval: 0 })
     const call = async (method, path, body) => (await ws.handle(new Request('https://witness.example' + path, { method, body: body && JSON.stringify(body) }))).json()
     assert.deepEqual(await call('POST', '/v1/records', { identity: IDENTITY, type: 'root', text: rootText }), { ok: true, signed: [] })
-    const head = async () => (await call('GET', `/v1/identities/${IDENTITY}/head`)).head
+    // A head is served once a cosigned checkpoint holds it (W2): after a change, 503 unlogged until then.
+    const head = async () => {
+      for (let i = 0; i < 600; i++) {
+        const r = await call('GET', `/v1/identities/${IDENTITY}/head`)
+        if (r.head !== undefined) return r.head
+        assert.equal(r.reason, 'unlogged')
+        await sleep(100)
+      }
+      throw new Error('no head published')
+    }
 
     // Forecasts at its origin; another service at another origin, with the same software.
     const service = (origin) => {

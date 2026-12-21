@@ -127,47 +127,79 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
   }
 
   // The current head, reused while it is younger than headInterval and nothing has changed since it was signed.
+  // With a log that publishes checkpoints (W2), a head the log has not yet published is reused past headInterval
+  // too: signing another would only give readers a newer head they cannot be shown either.
   async function head (identity, since) {
+    const checkpointed = typeof log.checkpoint === 'function'
+    const published = checkpointed ? await publishedSize() : undefined
     const v = await commit(identity, (entry, now) => {
       if (entry === undefined) return { value: refusal(404, 'unknown-identity') }
-      if (entry.head !== undefined && now - entry.head.at < headInterval) return { value: entry.head.text }
+      const h = entry.head
+      // (An unread checkpoint, published undefined, compares false: the head is then re-signed for its age as before.)
+      if (h !== undefined && (now - h.at < headInterval || h.index >= published)) return { value: h.text }
       const text = witness.head(entry.held, now)
       if (text === undefined) return { value: refusal(409, 'no-head') }
-      return { entry: { held: entry.held, head: { text, at: now } }, texts: [text], value: text }
+      // The head last served stays, to stand in while this one is unpublished: it says what this one says, but
+      // for the time. A change to the holdings makes an entry without it (change(), tick), so it never outlives one.
+      return { entry: { held: entry.held, head: { text, at: now }, served: entry.served }, texts: [text], value: text }
     })
     if (typeof v !== 'string') return v // a refusal
-    if (typeof log.checkpoint !== 'function') return json(200, { head: v })
+    if (!checkpointed) return json(200, { head: v })
     return logged(identity, v, since)
   }
 
-  // W2: the head with its place in the log, or 503 with why not: `unlogged` until a published checkpoint holds it
-  // (one cosigned, with a witness policy; B down, none), `log-behind` or `log-forked` if the log is not an extension
-  // of the one last served for this identity (its store lost or replaced: a new tree under the same key is refused
-  // by its cosigners too; recovery is a new log key). `since`: a checkpoint size the reader holds, to prove from.
+  // The size of the checkpoint the log publishes now; undefined if it cannot be read (logged() then says why).
+  async function publishedSize () {
+    try {
+      return checkpointOf(await log.checkpoint()).size // (none: undefined has no size, and throws)
+    } catch { /* unread: undefined */ }
+  }
+
+  // A checkpoint's size and root (hex), or undefined if it is not one in the C2SP form.
+  function checkpointOf (text) {
+    const [, sizeLine, rootLine] = text.split('\n')
+    const root = hexOf(base64(rootLine))
+    if (!/^(?:0|[1-9][0-9]*)$/.test(sizeLine) || root === undefined) return undefined
+    return { size: Number(sizeLine), root }
+  }
+
+  // W2: the head with its place in the log, or 503 with why not: `log-behind` or `log-forked` if the log is not an
+  // extension of the one last served for this identity (its store lost or replaced: a new tree under the same key is
+  // refused by its cosigners too; recovery is a new log key); `unlogged` until a published checkpoint holds it (one
+  // cosigned, with a witness policy; B down, none), unless the head it replaced for its age alone, served before,
+  // stands in. `since`: a checkpoint size the reader holds, to prove from.
   async function logged (identity, text, since) {
     let r
     try {
+      // The identity's entry, which is never removed; its head, unless another has replaced it since (a change).
       const entry = await holdings.get(identity)
-      const index = entry?.head?.text === text ? entry.head.index : undefined
-      if (!isTime(index)) return refusal(503, 'unlogged')
+      const current = entry.head?.text === text ? entry.head : undefined
+      if (current === undefined) return refusal(503, 'unlogged')
       const checkpoint = await log.checkpoint()
-      const [, sizeLine, rootLine] = checkpoint.split('\n')
-      const size = /^(?:0|[1-9][0-9]*)$/.test(sizeLine) ? Number(sizeLine) : NaN
-      const root = hexOf(base64(rootLine))
-      if (!isTime(size) || root === undefined) return refusal(503, 'log')
-      if (size <= index) return refusal(503, 'unlogged')
+      const cp = checkpointOf(checkpoint)
+      // Stryker disable next-line ConditionalExpression: equivalent; reading undefined's size throws, which is 503 log too
+      if (cp === undefined) return refusal(503, 'log')
+      const { size, root } = cp
       const last = entry.logged
       if (last !== undefined) {
         if (size < last.size) return refusal(503, 'log-behind')
         const proof = await log.consistencyProof(last.size, size)
         if (!verifyConsistency({ size1: last.size, size2: size, root1: bytes(last.root), root2: bytes(root), proof })) return refusal(503, 'log-forked')
       }
-      if (since !== undefined && since > size) return refusal(409, 'since')
-      r = { head: text, index, checkpoint, proof: (await log.inclusionProof(index, size)).map(hexOf) }
+      // The head served before is in this checkpoint: it was in the one served then, and this one extends that.
+      const shown = size > current.index ? current : entry.served
+      if (shown === undefined) return refusal(503, 'unlogged')
+      if (since > size) return refusal(409, 'since') // (no since: undefined, which is not greater)
+      r = { head: shown.text, index: shown.index, checkpoint, proof: (await log.inclusionProof(shown.index, size)).map(hexOf) }
       if (since !== undefined) r.consistency = (await log.consistencyProof(since, size)).map(hexOf)
-      if (last === undefined || size > last.size) {
-        await holdings.update(identity, async (e) => ({ entry: e === undefined ? undefined : { ...e, logged: { size, root } } }))
-      }
+      await holdings.update(identity, async (e) => {
+        const logged = e.logged === undefined || size > e.logged.size ? { size, root } : e.logged
+        // The head served is kept to stand in for its successor, only while the entry still holds it (no change since).
+        const served = shown === current && e.head?.text === text ? { text, index: current.index } : e.served
+        // A read that brings nothing new writes nothing.
+        if (logged === e.logged && served?.text === e.served?.text) return {}
+        return { entry: { ...e, logged, served } }
+      })
     } catch {
       return refusal(503, 'log')
     }

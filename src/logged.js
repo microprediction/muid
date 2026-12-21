@@ -70,12 +70,13 @@ export function verifyLoggedHead (given, ctx) {
   if (cp.times[cp.times.length - c.quorum] < c.now - c.maxCosignAge) return refuse('cosigned-stale')
   const path = hashes(proof)
   const root = fromHex(cp.root)
-  if (path === undefined || !verifyInclusion({ leafHash: leafHash(apply(encodeText, UTF8, [head])), index, size: cp.size, proof: path, root })) {
+  // (A proof that is no hashes is undefined, which verifyInclusion refuses, as verifyConsistency does below.)
+  if (!verifyInclusion({ leafHash: leafHash(apply(encodeText, UTF8, [head])), index, size: cp.size, proof: path, root })) {
     return refuse('inclusion')
   }
   if (c.last !== undefined) {
     const extends_ = hashes(consistency ?? [])
-    if (extends_ === undefined || !verifyConsistency({ size1: c.last.size, size2: cp.size, root1: c.last.root, root2: root, proof: extends_ })) {
+    if (!verifyConsistency({ size1: c.last.size, size2: cp.size, root1: c.last.root, root2: root, proof: extends_ })) {
       return refuse('consistency')
     }
   }
