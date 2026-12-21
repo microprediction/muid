@@ -90,6 +90,29 @@ test("a partial tile no longer served is read from its full tile, its row's firs
   assert.ok(seen.includes('tile/0/002.p/88') && seen.includes('tile/0/002'))
 })
 
+// RFC 9162 §2.1.4.1 PROOF(m, D[n]) = SUBPROOF(m, D[n], true), written from the RFC.
+const subproof = (m, h, whole) => {
+  if (m === h.length) return whole ? [] : [mth(h)]
+  const k = split(h.length)
+  return m <= k ? [...subproof(m, h.slice(0, k), whole), mth(h.slice(k))] : [...subproof(m - k, h.slice(k), false), mth(h.slice(0, k))]
+}
+
+test('consistency proofs equal RFC 9162 PROOF for pairs of sizes, crossing tiles and levels; none for equal sizes or from empty', async () => {
+  const leaves = leavesOf(600)
+  let log
+  for (const n of [1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 255, 256, 257, 300, 513, 600]) {
+    // The tiles a log of n entries serves.
+    log = tesseraLog({ url: 'https://log.example/', fetch: server(tilesOf(leaves.slice(0, n))) })
+    for (const m of new Set([0, 1, 2, 3, n >> 1, n - 2, n - 1, n, 255, 256, 257].filter((x) => x >= 0 && x <= n))) {
+      const want = m === 0 || m === n ? [] : subproof(m, leaves.slice(0, n), true)
+      assert.deepEqual(hex(await log.consistencyProof(m, n)), hex(want), `${m} to ${n}`)
+    }
+  }
+  for (const [m, n] of [[-1, 3], [4, 3], [1.5, 3], [1, 2.5], [0, 2 ** 53]]) {
+    await assert.rejects(log.consistencyProof(m, n), { name: 'RangeError', message: 'size1 must be at most size2' }, `${m} ${n}`)
+  }
+})
+
 test('each tile is read once for a proof', async () => {
   const leaves = leavesOf(300)
   const seen = []

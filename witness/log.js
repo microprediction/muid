@@ -60,6 +60,34 @@ export function tesseraLog ({ url, fetch = globalThis.fetch }) {
     if (!Number.isSafeInteger(index) || !Number.isSafeInteger(size) || index < 0 || index >= size) {
       throw new RangeError('index must be below size')
     }
+    const { mth } = tree(size)
+    async function path (m, a, b) {
+      if (b - a === 1) return []
+      const k = below(b - a)
+      return m < a + k ? [...await path(m, a, a + k), await mth(a + k, b)] : [...await path(m, a + k, b), await mth(a, a + k)]
+    }
+    return path(index, 0, size)
+  }
+
+  // The consistency proof (RFC 9162 §2.1.4.1, PROOF) that the tree of `size1` entries is a prefix of the tree of
+  // `size2`, as 32-byte hashes: none when the sizes are equal or the first is empty.
+  async function consistencyProof (size1, size2) {
+    if (!Number.isSafeInteger(size1) || !Number.isSafeInteger(size2) || size1 < 0 || size1 > size2) {
+      throw new RangeError('size1 must be at most size2')
+    }
+    if (size1 === 0 || size1 === size2) return []
+    const { mth } = tree(size2)
+    // SUBPROOF(m, D[a:b], whole): `whole` while the subtree's own hash is known to the verifier (it is size1's root).
+    async function sub (m, a, b, whole) {
+      if (m === b - a) return whole ? [] : [await mth(a, b)]
+      const k = below(b - a)
+      return m <= k ? [...await sub(m, a, a + k, whole), await mth(a + k, b)] : [...await sub(m - k, a + k, b, false), await mth(a, a + k)]
+    }
+    return sub(size1, 0, size2, true)
+  }
+
+  // The hashes of the tree of `size` entries, read from the log's tiles as needed.
+  function tree (size) {
     const tiles = new Map()
 
     // The row of hashes at tree level 8L held by tile N, for a tree of `size` entries: a full tile, or the partial
@@ -106,14 +134,8 @@ export function tesseraLog ({ url, fetch = globalThis.fetch }) {
       return NODE(await mth(a, a + k), await mth(a + k, b))
     }
 
-    async function path (m, a, b) {
-      if (b - a === 1) return []
-      const k = below(b - a)
-      return m < a + k ? [...await path(m, a, a + k), await mth(a + k, b)] : [...await path(m, a + k, b), await mth(a, a + k)]
-    }
-
-    return path(index, 0, size)
+    return { mth }
   }
 
-  return Object.freeze({ append, checkpoint, inclusionProof })
+  return Object.freeze({ append, checkpoint, inclusionProof, consistencyProof })
 }

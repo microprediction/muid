@@ -515,7 +515,13 @@ partial view a network attacker can choose):
 Residuals:
 - **The witness is trusted for membership.** A witness that backdates, anchors two rivals, or settles differently for
   different verifiers can fork an identity; one that refuses to anchor blocks recovery. Anchors and settlements are
-  published to an append-only public log, so equivocation is visible; more than one witness is a later step.
+  published to an append-only public log, so equivocation is visible. A deployment whose log is cosigned by an outside
+  witness (W2 below) narrows this: a reader shown a head only with its inclusion in a recently cosigned checkpoint,
+  consistent with the largest it accepted before, cannot be shown a history the cosigner did not see, nor one behind
+  what it was shown, nor a head older than its window (`model`: WitnessCosign.tla, NoSplit, NoGoingBack and
+  NoHiddenRemoval). The witness still decides alone: one that never anchors a record (censorship) is not caught, and
+  a second deciding witness, which must agree on order and time with the first, is a later step. Everything the
+  witness signed before its log began is unlogged; a deployment states when that was (its log's first checkpoint).
 - **Notification carries the window.** An owner who does not learn of a change within `CONTEST_WINDOW` — or whose
   contest a network attacker delays past it — loses the ability to contest. Where notifications go must itself be
   bound to a settled membership, so a thief cannot redirect them first. `CONTEST_WINDOW` is 72 hours (259,200 s), the
@@ -605,7 +611,22 @@ but whose answer was lost never leads the witness to sign a rival (review round 
 freeze or cancel; with a recovery party's signature, `root` may carry the party's root record), `POST /v1/revocations` (`{ identity, text, delegation? }`), `POST /v1/delegations` (`{ identity, text }`;
 answered with the `logged` record, appended to the log first when it is new), `GET /v1/identities/{id}/records` (what R8 needs)
 and `GET /v1/identities/{id}/head` (a head, reused for `headInterval` seconds while nothing changes; a resubmission
-that changes nothing, such as a record already held, leaves it as it is); `tick()`
+that changes nothing, such as a record already held, leaves it as it is). **W2:** with a log that publishes checkpoints,
+the head is served only with its place in it, `{ head, index, checkpoint, proof, consistency? }`: the head's entry
+index, the log's published checkpoint (a C2SP signed note, cosigned under the log's witness policy, so published only
+once cosigned), the head's RFC 9162 inclusion proof and, given `?since=<size>`, the proof that the checkpoint extends
+the tree of that size (hashes as hex). Until a published checkpoint holds the head the answer is 503 `unlogged`, unless
+the head it replaced for its age alone, nothing having changed since, was served: that one is served until then (it says
+the same, at an earlier time), and a head the log has not published is not re-signed for its age; after a change,
+nothing stands in, so a reader may be told `unlogged` for as long as cosigning takes, and asks again. A log
+shorter than, or not an extension of, the checkpoint last served for the identity is 503 `log-behind` or `log-forked`
+(its store lost or replaced: a new tree under the same log key is refused by its cosigners as well; recovery is a new
+log key, pinned anew). The reader's check is `verifyLoggedHead` (`./logged`): the head as `verifyHead` checks it, the
+checkpoint under the pinned log key and cosigners (at least one), at least the quorum of cosignatures within
+`maxCosignAge` of now, the inclusion, and consistency with the `last` checkpoint the reader keeps, which it replaces
+with the one returned. `maxCosignAge` must exceed the cosigner's longest gap in normal running (`log/cmd/muid-log`
+republishes, so is cosigned, every minute when idle). With no checkpoints (the in-memory log) the head is served
+alone, as before W2; `tick()`
 advances every identity, settling once windows pass. A submission first advances its identity to the present, as a
 tick at that moment would, and is decided after: a record that arrives once a deadline has passed (a recovery's wait,
 a contest window) meets what the deadline brought, whenever the last tick ran, and is never decided as if it came
