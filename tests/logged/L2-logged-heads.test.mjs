@@ -140,9 +140,9 @@ test('a log that cannot be read, or publishes what is not a checkpoint, serves n
     return s
   }
   assert.deepEqual(await (await fresh(async () => { throw new Error('down') })).get(HEAD), LOG, 'unreadable')
-  // A size not in the C2SP form (a leading zero, a trailing space, no digits), or a root of no 32 bytes; asked first,
-  // and asked after a head was served.
-  const edits = [[(n) => `0${n}`, (r) => r], [(n) => `${n} `, (r) => r], [() => 'x', (r) => r], [(n) => n, () => 'AAAA']]
+  // A size not in the C2SP form (a leading zero, a trailing space, no digits), or a root of no 32 bytes or not base64;
+  // asked first, and asked after a head was served.
+  const edits = [[(n) => `0${n}`, (r) => r], [(n) => `${n} `, (r) => r], [() => 'x', (r) => r], [(n) => n, () => 'AAAA'], [(n) => n, () => '!'.repeat(44)]]
   for (const [i, [size, root]] of edits.entries()) {
     const bad = async (inner) => { const [o, n, r, ...rest] = (await inner.checkpoint()).split('\n'); return [o, size(n), root(r), ...rest].join('\n') }
     assert.deepEqual(await (await fresh(bad)).get(HEAD), LOG, `first, ${i}`)
