@@ -55,7 +55,7 @@ test('the demo: limited authority, continuity, lasting attribution, revocation, 
     const logConfig = { origin: l.origin, log: l.vkey, cosigners: [l.cosigner], quorum: 1 }
     // The witness service holds the identity's records and signs its heads (here in process; its log is the same).
     const w = witness({ rpId: RP_ID, origin: ORIGIN, witnessKeys: WITNESS_KEYS, key: WITNESS, sign: (b) => hex(ed25519.sign(b, W)), contestWindow: 259_200, ...LIMITS })
-    const ws = witnessService({ witness: w, holdings: memoryHoldings(), log, clock: now, headInterval: 0 })
+    const ws = witnessService({ witness: w, holdings: memoryHoldings(), log, clock: now, headInterval: 0, maxHeadAge: 600 })
     const call = async (method, path, body) => (await ws.handle(new Request('https://witness.example' + path, { method, body: body && JSON.stringify(body) }))).json()
     assert.deepEqual(await call('POST', '/v1/records', { identity: IDENTITY, type: 'root', text: rootText }), { ok: true, signed: [] })
     // A head is served once a cosigned checkpoint holds it (W2): after a change, 503 unlogged until then.

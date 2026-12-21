@@ -20,7 +20,7 @@ async function rootOf (entries) {
   return Buffer.from((await l.checkpoint()).split('\n')[2], 'base64').toString('hex')
 }
 
-function setup ({ headInterval = 0, holdings = (h) => h } = {}) {
+function setup ({ headInterval = 0, maxHeadAge = 3600, holdings = (h) => h } = {}) {
   let now = BASE
   const clock = () => now
   let log = testLog({ clock })
@@ -31,7 +31,7 @@ function setup ({ headInterval = 0, holdings = (h) => h } = {}) {
     inclusionProof: (i, n) => log.inclusionProof(i, n),
     consistencyProof: (a, b) => log.consistencyProof(a, b),
   }
-  const svc = witnessService({ witness: w, holdings: holdings(memoryHoldings()), log: live, clock, headInterval })
+  const svc = witnessService({ witness: w, holdings: holdings(memoryHoldings()), log: live, clock, headInterval, maxHeadAge })
   const get = async (path) => {
     const res = await svc.handle(new Request('https://witness.example' + path))
     return { status: res.status, body: await res.json() }
@@ -320,4 +320,98 @@ test('configuration is checked: a verifier, a log with at least one cosigner, a 
   // A malformed log configuration is refused before anything is read, a head that does not verify included.
   assert.throws(() => verifyLoggedHead({ ...r, head: 'x' }, { ...c, log: { ...c.log, log: 'not a key' } }), TypeError)
   for (const given of [null, 'x', undefined]) assert.throws(() => verifyLoggedHead(given, c), { name: 'TypeError', message: 'given must be an object' }, String(given))
+})
+
+// A log that publishes, at each moment, the checkpoint it held `delay` seconds before (cosigning that takes so long).
+function slow (s, inner, delay) {
+  const held = []
+  return {
+    ...inner,
+    append: async (t) => { const i = await inner.append(t); held.push([s.now(), await inner.checkpoint()]); return i },
+    checkpoint: async () => held.findLast(([at]) => at <= s.now() - delay)?.[1] ?? held[0][1],
+  }
+}
+
+test('a log slower to publish than headInterval: each head is shown before it is replaced, so the head shown moves on, never older than its publishing and an interval', async () => {
+  const s = setup({ headInterval: 5 })
+  const inner = s.log()
+  s.replace(() => slow(s, inner, 6))
+  await s.submit('root', rootText('a'))
+  const shown = new Set()
+  for (let t = 0; t <= 60; t += 2) {
+    s.at(BASE + t)
+    const r = await s.get(HEAD)
+    assert.equal(r.status, 200, `at ${t}`)
+    const v = verifyLoggedHead(r.body, s.ctx())
+    assert.equal(v.ok, true)
+    assert.ok(s.now() - v.at <= 6 + 5 + 2 + 6, `at ${t}: a head ${s.now() - v.at} s old`)
+    shown.add(r.body.index)
+  }
+  assert.ok(shown.size >= 5, `heads shown: ${[...shown]}`)
+})
+
+test('no head is served at maxHeadAge old: one standing in after an idle spell, or published and not yet shown, is shown just under it and not at it', async () => {
+  const UNLOGGED = { status: 503, body: { ok: false, reason: 'unlogged' } }
+  // Standing in: shown at maxHeadAge - 1, and at maxHeadAge 503 unlogged until the head that replaced it is published.
+  {
+    const s = setup({ headInterval: 5, maxHeadAge: 100 })
+    await s.submit('root', rootText('a'))
+    const first = (await s.get(HEAD)).body
+    const inner = s.log()
+    const frozen = await inner.checkpoint()
+    s.replace(() => ({ ...inner, checkpoint: async () => frozen }))
+    s.at(BASE + 99)
+    assert.equal((await s.get(HEAD)).body.head, first.head, 'standing in at 99 s')
+    s.at(BASE + 100)
+    assert.deepEqual(await s.get(HEAD), UNLOGGED, 'not at 100 s')
+    // The cosigner down past maxHeadAge: the unpublished head is still not re-signed, a newer one no reader is shown.
+    const appended = inner.entries().length
+    s.at(BASE + 99 + 250)
+    assert.deepEqual(await s.get(HEAD), UNLOGGED)
+    assert.equal(inner.entries().length, appended, 'nothing signed while the log publishes nothing')
+    s.at(BASE + 100)
+    s.replace(() => inner)
+    const next = await s.get(HEAD)
+    assert.equal(next.status, 200)
+    assert.equal(verifyLoggedHead(next.body, s.ctx()).at, BASE + 99, 'the head signed when the first was replaced')
+  }
+  // Published and not yet shown: reused, and shown, at maxHeadAge - 1; at maxHeadAge replaced by a fresh one.
+  for (const [wait, signedAt] of [[99, BASE + 10], [100, BASE + 110]]) {
+    const s = setup({ headInterval: 5, maxHeadAge: 100 })
+    await s.submit('root', rootText('a'))
+    await s.get(HEAD)
+    const inner = s.log()
+    const frozen = await inner.checkpoint()
+    s.replace(() => ({ ...inner, checkpoint: async () => frozen }))
+    s.at(BASE + 10)
+    await s.get(HEAD) // signs the next head, unpublished
+    s.replace(() => inner)
+    s.at(BASE + 10 + wait)
+    const r = await s.get(HEAD)
+    assert.equal(r.status, 200)
+    assert.equal(verifyLoggedHead(r.body, s.ctx()).at, signedAt, `after ${wait} s`)
+  }
+  // A head kept as served by an earlier version, with no time, is not shown.
+  const s = setup({ headInterval: 5, holdings: (h) => ({ ...h, update: (id, fn) => h.update(id, async (e) => { const r = await fn(e); if (r.entry?.served !== undefined) { const { at: _, ...rest } = r.entry.served; r.entry = { ...r.entry, served: rest } } return r }) }) })
+  await s.submit('root', rootText('a'))
+  assert.equal((await s.get(HEAD)).status, 200)
+  const inner = s.log()
+  const frozen = await inner.checkpoint()
+  s.replace(() => ({ ...inner, checkpoint: async () => frozen }))
+  s.at(BASE + 10)
+  assert.deepEqual(await s.get(HEAD), UNLOGGED)
+})
+
+test('with a log that publishes checkpoints, maxHeadAge is required, a whole number of seconds above headInterval; given without one, it is checked too', () => {
+  const log = testLog()
+  const ok = { witness: w, holdings: memoryHoldings(), log, clock: () => BASE, headInterval: 5, maxHeadAge: 6 }
+  const message = 'with a log that publishes checkpoints, maxHeadAge must be a whole number of seconds above headInterval'
+  assert.doesNotThrow(() => witnessService(ok))
+  for (const maxHeadAge of [undefined, 5, 4, 5.5, -1, '60', null]) {
+    assert.throws(() => witnessService({ ...ok, maxHeadAge }), { name: 'TypeError', message }, String(maxHeadAge))
+  }
+  const plain = { ...ok, log: { append: async () => 0 } }
+  assert.doesNotThrow(() => witnessService({ ...plain, maxHeadAge: undefined }))
+  assert.doesNotThrow(() => witnessService(plain))
+  for (const maxHeadAge of [5, 5.5, null]) assert.throws(() => witnessService({ ...plain, maxHeadAge }), { name: 'TypeError', message }, String(maxHeadAge))
 })

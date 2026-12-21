@@ -56,10 +56,14 @@ async function bounded (request, max) {
   return new TextDecoder().decode(all)
 }
 
-export function witnessService ({ witness, holdings, log, clock, headInterval }) {
+export function witnessService ({ witness, holdings, log, clock, headInterval, maxHeadAge }) {
   if (typeof witness?.admit !== 'function' || typeof holdings?.update !== 'function' || typeof log?.append !== 'function' ||
     typeof clock !== 'function' || !isTime(headInterval)) {
     throw new TypeError('service configuration must hold witness, holdings, log, clock and a non-negative headInterval')
+  }
+  // With a log that publishes checkpoints, no head is served at maxHeadAge seconds old or more (W2).
+  if ((typeof log.checkpoint === 'function' || maxHeadAge !== undefined) && !(isTime(maxHeadAge) && maxHeadAge > headInterval)) {
+    throw new TypeError('with a log that publishes checkpoints, maxHeadAge must be a whole number of seconds above headInterval')
   }
 
   // Appends each text to the log, in order, and gives the index of each; the caller keeps nothing if this throws.
@@ -128,7 +132,9 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
 
   // The current head, reused while it is younger than headInterval and nothing has changed since it was signed.
   // With a log that publishes checkpoints (W2), a head the log has not yet published is reused past headInterval
-  // too: signing another would only give readers a newer head they cannot be shown either.
+  // too: signing another would only give readers a newer head they cannot be shown either; and so is one published
+  // but not yet shown, while younger than maxHeadAge, so that each is shown before it is replaced (a log slower to
+  // publish than headInterval would otherwise have every head replaced unshown, and the first stand in for ever).
   async function head (identity, since) {
     const checkpointed = typeof log.checkpoint === 'function'
     const published = checkpointed ? await publishedSize() : undefined
@@ -136,7 +142,9 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
       if (entry === undefined) return { value: refusal(404, 'unknown-identity') }
       const h = entry.head
       // (An unread checkpoint, published undefined, compares false: the head is then re-signed for its age as before.)
-      if (h !== undefined && (now - h.at < headInterval || h.index >= published)) return { value: h.text }
+      // (Without checkpoints nothing is shown as W2 shows it, so none is held back for it.)
+      const unshown = checkpointed && h !== undefined && entry.served?.text !== h.text && now - h.at < maxHeadAge
+      if (h !== undefined && (now - h.at < headInterval || h.index >= published || unshown)) return { value: h.text }
       const text = witness.head(entry.held, now)
       if (text === undefined) return { value: refusal(409, 'no-head') }
       // The head last served stays, to stand in while this one is unpublished: it says what this one says, but
@@ -188,14 +196,17 @@ export function witnessService ({ witness, holdings, log, clock, headInterval })
       }
       // The head served before is in this checkpoint: it was in the one served then, and this one extends that.
       const shown = size > current.index ? current : entry.served
-      if (shown === undefined) return refusal(503, 'unlogged')
+      // None is shown at maxHeadAge old or more (one left from before an idle spell, or a slow log): a reader's own
+      // bound exceeds it, so an honest head is never refused for its age. (One kept with no time, by an earlier
+      // version, is not shown either.)
+      if (shown === undefined || !(clock() - shown.at < maxHeadAge)) return refusal(503, 'unlogged')
       if (since > size) return refusal(409, 'since') // (no since: undefined, which is not greater)
       r = { head: shown.text, index: shown.index, checkpoint, proof: (await log.inclusionProof(shown.index, size)).map(hexOf) }
       if (since !== undefined) r.consistency = (await log.consistencyProof(since, size)).map(hexOf)
       await holdings.update(identity, async (e) => {
         const logged = e.logged === undefined || size > e.logged.size ? { size, root } : e.logged
         // The head served is kept to stand in for its successor, only while the entry still holds it (no change since).
-        const served = shown === current && e.head?.text === text ? { text, index: current.index } : e.served
+        const served = shown === current && e.head?.text === text ? { text, index: current.index, at: current.at } : e.served
         // A read that brings nothing new writes nothing.
         if (logged === e.logged && served?.text === e.served?.text) return {}
         return { entry: { ...e, logged, served } }

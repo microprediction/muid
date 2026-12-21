@@ -618,7 +618,17 @@ once cosigned), the head's RFC 9162 inclusion proof and, given `?since=<size>`, 
 the tree of that size (hashes as hex). Until a published checkpoint holds the head the answer is 503 `unlogged`, unless
 the head it replaced for its age alone, nothing having changed since, was served: that one is served until then (it says
 the same, at an earlier time), and a head the log has not published is not re-signed for its age; after a change,
-nothing stands in, so a reader may be told `unlogged` for as long as cosigning takes, and asks again. A log
+nothing stands in, so a reader may be told `unlogged` for as long as cosigning takes, and asks again. A published
+head is not replaced before it has been shown, while it is younger than `maxHeadAge`; and no head, standing in or not,
+is served at `maxHeadAge` old or more (503 `unlogged` instead), so every head served is younger than `maxHeadAge` by
+the witness's clock (`deploy/id-origin.mjs`: `headInterval` 5 s, `maxHeadAge` 180 s; `maxHeadAge` is required, a
+whole number of seconds above `headInterval`, with a log that publishes checkpoints). Heads move on while
+P + `headInterval` + the gap between reads < `maxHeadAge`, P being the time from signing a head to the log publishing
+a cosigned checkpoint that holds it; otherwise, and after an idle spell, readers are told `unlogged` until a fresh head
+is published. A reader's bound on a head's age (`verifyHead`'s `maxStaleness`) must exceed `maxHeadAge` and the
+clocks' skew: 900 > 180 + 60 where the cosignature window is the bound. A head, standing in or not, is the holdings as
+of its own `at`, signed without advancing them: a deadline that passes between ticks shows from the next tick, which
+replaces the head and drops the one standing in. A log
 shorter than, or not an extension of, the checkpoint last served for the identity is 503 `log-behind` or `log-forked`
 (its store lost or replaced: a new tree under the same log key is refused by its cosigners as well; recovery is a new
 log key, pinned anew). The reader's check is `verifyLoggedHead` (`./logged`): the head as `verifyHead` checks it, the

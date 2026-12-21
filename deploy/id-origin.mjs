@@ -131,7 +131,8 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
     holdings,
     log: config.logUrl === undefined ? memoryLog() : tesseraLog({ url: config.logUrl }),
     clock,
-    headInterval: 5
+    headInterval: 5,
+    maxHeadAge: 180 // W2: no head is served this old; readers allow more (SPEC, the witness service)
   })
   const page = (await readFile(join(MOUNTS[0][1], 'index.html'), 'utf8'))
     .replace('<meta name="muid-rp-id" content="">', `<meta name="muid-rp-id" content="${attribute(config.rpId)}">`)
