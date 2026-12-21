@@ -147,10 +147,11 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
   const FRAMING = { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }
   const PUBLIC = { 'access-control-allow-origin': '*' }
 
-  async function toWitness (req, res, path) {
+  // The query goes with the path: /head's ?since= is read by the service.
+  async function toWitness (req, res, path, search) {
     if (req.method === 'OPTIONS') { res.writeHead(204, { ...SECURITY, ...PUBLIC, 'access-control-allow-methods': 'GET, POST', 'access-control-max-age': '86400' }).end(); return }
     const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Readable.toWeb(req)
-    const r = await service.handle(new Request('http://witness' + path.slice('/witness'.length), { method: req.method, body, duplex: 'half' }))
+    const r = await service.handle(new Request('http://witness' + path.slice('/witness'.length) + search, { method: req.method, body, duplex: 'half' }))
     res.writeHead(r.status, { ...SECURITY, ...PUBLIC, 'content-type': 'application/json', 'cache-control': 'no-store, no-transform' }).end(Buffer.from(await r.arrayBuffer()))
   }
   async function toFile (req, res, path) {
@@ -166,12 +167,14 @@ export async function start (config, { clock = () => Math.floor(Date.now() / 100
     res.writeHead(200, { ...SECURITY, ...FRAMING, 'content-type': type, 'cache-control': 'no-cache, no-transform' }).end(req.method === 'HEAD' ? undefined : body)
   }
   const server = createServer((req, res) => {
-    let path
+    let path, search
     try {
-      path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+      const url = new URL(req.url, 'http://x')
+      path = decodeURIComponent(url.pathname)
+      search = url.search
     } catch { res.writeHead(400, SECURITY).end(); return }
     const done = path === '/' ? Promise.resolve(res.writeHead(302, { ...SECURITY, location: '/id/' }).end())
-      : path.startsWith('/witness/') ? toWitness(req, res, path) : toFile(req, res, path)
+      : path.startsWith('/witness/') ? toWitness(req, res, path, search) : toFile(req, res, path)
     done.catch(() => { if (!res.headersSent) res.writeHead(500, SECURITY); res.end() })
   })
   let copies

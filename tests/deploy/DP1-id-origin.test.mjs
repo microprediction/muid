@@ -125,6 +125,10 @@ test('the witness service: reached under /witness/, readable from any origin, it
     const v = verifierModule.verifier({ rpId: 'localhost', origin: 'http://localhost:8080', audience: 'https://app.example', witnessKeys: keys, skew: 60, maxLifetime: 2_592_000, maxStaleness: 86_400, maxClaimAge: 300 })
     const now = Math.floor(Date.now() / 1000)
     assert.equal(v.verifyHead(head.head, { now, scope: 'x', revoked: [] }).ok, true)
+    // The query reaches the service: a since that is no size is refused as one; a size, with this log, is the head.
+    const badSince = await fetch(s.url + `/witness/v1/identities/${identity}/head?since=x`)
+    assert.deepEqual([badSince.status, await badSince.json()], [400, { ok: false, reason: 'since' }])
+    assert.deepEqual(await (await fetch(s.url + `/witness/v1/identities/${identity}/head?since=0`)).json(), head)
     const preflight = await fetch(s.url + '/witness/v1/delegations', { method: 'OPTIONS', headers: { origin: 'https://drive.example', 'access-control-request-method': 'POST' } })
     assert.deepEqual([preflight.status, preflight.headers.get('access-control-allow-origin'), preflight.headers.get('access-control-allow-methods')], [204, '*', 'GET, POST'])
     const unknown = await fetch(s.url + '/witness/v1/nothing')
