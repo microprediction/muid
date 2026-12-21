@@ -94,6 +94,8 @@ jobs:
             tests/meta/demo-twins.test.mjs tests/meta/adapter-twins.test.mjs tests/meta/envelope-twins.test.mjs
             tests/meta/delegation-twins.test.mjs tests/meta/bytes-twins.test.mjs tests/meta/attestation-twins.test.mjs
             tests/meta/assertion-twins.test.mjs tests/meta/receipt-twins.test.mjs tests/meta/logged-twins.test.mjs
+          # Its suite runs the transparency log and its cosigner, so this part alone needs Go.
+          - tests/meta/deploy-twins.test.mjs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +103,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: contains(matrix.suite, 'deploy-twins')
+        with:
+          go-version-file: log/go.mod
+          cache: false
       - name: Install (no install scripts)
         run: npm ci --ignore-scripts
       - name: Broken twins (each must make its suite fail)
