@@ -4592,7 +4592,8 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
     assert.deepEqual(await visible(t.page), ['signin'])
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 7 days.')
     assert.equal(await t.page.textContent('#signin-what'), 'You use your passkey for this page.')
-    assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
+    // No passkey here: the press looks for one, and says that one is made after it if there is none.
+    assert.deepEqual([await t.page.textContent('#signin-button'), await t.page.isHidden('#signin-next'), await t.page.textContent('#signin-next')], ['Continue with a passkey', false, "New here? You'll make one next."])
     assert.deepEqual((await Promise.all(['agent', 'aud', 'scopes', 'exp', 'subject'].map((f) => t.page.textContent('#signin-' + f)))).map((x) => x.replace(/: until about .*/, '')), ['drive', 'https://node.example', 'store.blob store.ref', '7 days from when you sign', SUBJECT])
     // No passkey for this site here: said, with the way to make one.
     await t.page.click('#signin-button')
@@ -4613,7 +4614,7 @@ test('the sign-in view: one arriving with a request sees what it asks and one bu
 
     // The same device again: the button says so, and one passkey prompt signs.
     await go(t.page, { ...request, state: 'S-2', days: 1 })
-    assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
+    assert.deepEqual([await t.page.textContent('#signin-button'), await t.page.isHidden('#signin-next')], ['Allow with your passkey', true])
     assert.equal(await t.page.textContent('#signin-title'), 'drive (via app.example) wants to ref and blob, for 1 day.')
     assert.equal(await t.page.textContent('#signin-what'), '')
     assert.match(await t.page.textContent('#signin-exp'), /^1 day from when you sign: until about \d{1,2} [A-Z][a-z]+ \d{4} at \d{2}:\d{2} \S+$/)
@@ -4991,7 +4992,7 @@ test('a first-party app: its name and Continue, nothing to consent to, its secre
     await go(request)
     assert.equal(await t.page.textContent('#signin-title'), 'Sign in to Drive')
     assert.equal(await t.page.textContent('#signin-what'), '')
-    assert.equal(await t.page.textContent('#signin-button'), 'Continue')
+    assert.deepEqual([await t.page.textContent('#signin-button'), await t.page.isHidden('#signin-next')], ['Continue', true], 'a first-party app: as it was')
     assert.equal(await t.page.evaluate(() => document.activeElement.id), 'signin-button', 'Enter presses it')
     assert.equal(await t.page.isHidden('#secret-ask'), true)
     assert.equal(await t.page.isHidden('#signin-details'), true)
@@ -5039,6 +5040,194 @@ test('a first-party app: its name and Continue, nothing to consent to, its secre
     assert.equal(await t.page.textContent('#signin-button'), 'Allow with your passkey')
     assert.equal(await t.page.isHidden('#secret-ask'), false)
     assert.equal(await t.page.isHidden('#signin-details'), false)
+  } finally { await t.close() }
+})
+
+// One passkey call to a press, as Safari allows: a call with no click since the last call is refused, NotAllowedError.
+// Each call is told to the test (`__record`, which outlives the page leaving): what it asks (its challenge, the
+// credentials allowed, its prf input) and whether it was refused. `__refuse` lists errors to give the next calls
+// instead, in order (null: none).
+const ONE_CALL_A_PRESS = () => {
+  const c = navigator.credentials
+  const b64 = (x) => btoa(String.fromCharCode(...new Uint8Array(ArrayBuffer.isView(x) ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : x)))
+  let fresh = false
+  addEventListener('click', (e) => { if (e.isTrusted) fresh = true }, true)
+  globalThis.__refuse = []
+  for (const m of ['get', 'create']) {
+    const real = c[m].bind(c)
+    c[m] = (o) => {
+      const pk = o.publicKey
+      const pressed = fresh
+      fresh = false
+      const planned = globalThis.__refuse.shift() ?? null
+      const refused = planned !== null ? planned : pressed ? null : ['NotAllowedError', 'not allowed in the current context']
+      globalThis.__record?.({ m, challenge: b64(pk.challenge), allow: (pk.allowCredentials ?? []).map((x) => b64(x.id)), prf: pk.extensions?.prf?.eval === undefined ? null : b64(pk.extensions.prf.eval.first), refused: refused?.[0] ?? null })
+      return refused === null ? real(o) : Promise.reject(new DOMException(refused[1], refused[0]))
+    }
+  }
+}
+
+test('one passkey call to a press (Safari): a signing refused after a passkey was made or found waits for one more press, which signs the same; nothing is retried or read again', { timeout: 180_000 }, async () => {
+  const t = await open({ init: ONE_CALL_A_PRESS })
+  try {
+    const subtle = globalThis.crypto.subtle
+    const appKey = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+    const sealTo = Buffer.from(await subtle.exportKey('raw', appKey.publicKey)).toString('base64url')
+    const request = { v: 1, agent: 'drive', subject: SUBJECT, aud: 'https://node.example', scopes: ['store.blob'], days: 7, return: 'https://app.example/drive/', state: 'P-1', seal_to: sealTo }
+    const fragment = (r) => '#muid-request=' + Buffer.from(JSON.stringify(r)).toString('base64url')
+    const go = async (page, r) => { await page.goto('about:blank'); await page.goto(t.site.origin + '/id/' + fragment(r)); await page.waitForSelector('#signin:not([hidden])') }
+    // Each device: the application's pages stood in for, and its passkey calls, as recorded, from here on.
+    const watch = async (d) => {
+      await Promise.all(['https://app.example/**', 'https://other.example/**'].map((u) => d.context.route(u, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))))
+      const seen = []
+      await d.context.exposeFunction('__record', (call) => { seen.push(call) })
+      return seen
+    }
+    const kinds = (seen) => seen.map((x) => [x.m, x.refused])
+    // What came back: the state, the one delegation's body, and the secret opened with the application's key.
+    const answered = async (page, state) => {
+      await page.waitForURL((u) => u.origin !== t.site.origin)
+      assert.equal(new URL(page.url()).origin, 'https://app.example')
+      const back = JSON.parse(Buffer.from(page.url().split('#muid=')[1], 'base64url').toString('utf8'))
+      assert.equal(back.state, state)
+      const h = JSON.parse(back.handOff)
+      const { body } = envelope.open(envelope.wrap(h.payload, { root: h.root, subject: '0'.repeat(128) }), 'delegation')
+      if (back.secret === null) return { body, secret: null }
+      const box = back.secret
+      const epk = await subtle.importKey('raw', Buffer.from(box.epk, 'base64url'), { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+      const hkdf = await subtle.importKey('raw', await subtle.deriveBits({ name: 'ECDH', public: epk }, appKey.privateKey, 256), 'HKDF', false, ['deriveKey'])
+      const aes = await subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('muid/v1/app-secret\n' + state) }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
+      return { body, secret: Buffer.from(await subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(box.iv, 'base64url'), additionalData: new TextEncoder().encode('https://app.example') }, aes, Buffer.from(box.ct, 'base64url'))).toString('hex') }
+    }
+    const asked = (body) => { const b = JSON.parse(JSON.stringify(body)); return [b.agent, b.aud, b.subject, b.scopes.join(' '), b.exp - b.nbf] }
+    const ASKED = ['drive', 'https://node.example', SUBJECT, 'store.blob', 7 * 86_400]
+    const waiting = async (page) => {
+      await page.waitForSelector('#signin-again:not([hidden])')
+      assert.deepEqual([await page.isHidden('#signin-button'), await page.textContent('#error'), await page.textContent('#signin-again p')], [true, '', 'One more press to sign.'])
+    }
+    // The press asks what was refused: the same challenge (so the same covers), the same passkey, the same prf input.
+    const same = (refused, pressed) => assert.deepEqual([pressed.challenge, pressed.allow, pressed.prf], [refused.challenge, refused.allow, refused.prf])
+    // An authenticator that gives prf, so the secret's path is the one taken.
+    await t.cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: t.authenticatorId })
+    const { authenticatorId } = await t.cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true } })
+    const seen = await watch(t)
+
+    // A newcomer: the press that made the passkey has had its call, so the signing after it is refused. Said as one
+    // more press, not as a cancel; nothing is tried again unpressed.
+    await go(t.page, request)
+    await t.page.click('#signin-button')
+    await t.page.waitForSelector('#signin-new:not([hidden])')
+    await t.page.click('#signin-create')
+    await waiting(t.page)
+    await idle(t.page)
+    // (The first press's call, the passkey looked for, finds none; the second press's makes one.)
+    assert.deepEqual(kinds(seen), [['get', null], ['create', null], ['get', 'NotAllowedError']])
+    // The request changed in the page's address meanwhile: what is signed, and where it goes, is what was asked first.
+    await t.page.evaluate((f) => { location.hash = f }, fragment({ ...request, aud: 'https://evil.example', scopes: ['store.admin'], return: 'https://other.example/', state: 'X-1' }))
+    // Pressed a moment later, as a person would: a review made again then would sign other bytes (its times are in seconds).
+    const second = Math.floor(Date.now() / 1000)
+    await t.page.waitForFunction((s) => Math.floor(Date.now() / 1000) > s, second)
+    await t.page.click('#signin-sign')
+    const first = await answered(t.page, 'P-1')
+    assert.deepEqual(asked(first.body), ASKED)
+    assert.match(first.secret, /^[0-9a-f]{64}$/)
+    assert.deepEqual(kinds(seen.slice(3)), [['get', null]])
+    same(seen[2], seen[3])
+    assert.notEqual(seen[3].prf, null, 'prf asked for')
+
+    // The passkey kept: one press, one call, not refused; the same passkey, prf input and secret.
+    await go(t.page, { ...request, state: 'P-2' })
+    await t.page.click('#signin-button')
+    const plain = await answered(t.page, 'P-2')
+    assert.deepEqual([asked(plain.body), plain.secret], [ASKED, first.secret])
+    assert.deepEqual(kinds(seen.slice(4)), [['get', null]])
+    assert.deepEqual([seen[4].allow, seen[4].prf], [seen[3].allow, seen[3].prf])
+
+    // A device the passkey has synced to: the press that found it has had its call; one more press signs the same.
+    const { credentials } = await t.cdp.send('WebAuthn.getCredentials', { authenticatorId })
+    assert.equal(credentials.length, 1, 'one passkey made')
+    const b = await t.device()
+    const bSeen = await watch(b)
+    await b.cdp.send('WebAuthn.addCredential', { authenticatorId: b.authenticatorId, credential: credentials[0] })
+    await go(b.page, { ...request, state: 'P-3' })
+    await b.page.click('#signin-button')
+    await waiting(b.page)
+    // The witness asked again as the press is waited for has answered (a request cut off by the page leaving is not
+    // reported finished or failed, and the page could not then be seen idle).
+    await idle(b.page)
+    await b.page.click('#signin-sign')
+    assert.deepEqual(asked((await answered(b.page, 'P-3')).body), ASKED)
+    assert.deepEqual(kinds(bSeen), [['get', null], ['get', 'NotAllowedError'], ['get', null]])
+    same(bSeen[1], bSeen[2])
+
+    // A cancel at that press: said as one, the button back, and nothing asked again until it is pressed. (Each case
+    // on a device of its own that the passkey has synced to, so that no page is left mid-request.)
+    const synced = async (state) => {
+      const d = await t.device()
+      const calls = await watch(d)
+      await d.cdp.send('WebAuthn.addCredential', { authenticatorId: d.authenticatorId, credential: credentials[0] })
+      await go(d.page, { ...request, state })
+      return { page: d.page, calls }
+    }
+    const c = await synced('P-4')
+    await c.page.click('#signin-button')
+    await waiting(c.page)
+    await idle(c.page)
+    await c.page.evaluate(() => { globalThis.__refuse = [['NotAllowedError', 'cancelled']] })
+    await c.page.click('#signin-sign')
+    await errorIs(c.page, 'Cancelled.')
+    await idle(c.page)
+    assert.deepEqual(kinds(c.calls), [['get', null], ['get', 'NotAllowedError'], ['get', 'NotAllowedError']])
+    same(c.calls[1], c.calls[2])
+    assert.deepEqual([await c.page.isHidden('#signin-again'), await c.page.isHidden('#signin-button'), new URL(c.page.url()).origin], [true, false, t.site.origin])
+    // Any other refusal after a passkey was found is said as it always was, with no press offered.
+    const e = await synced('P-5')
+    await e.page.evaluate(() => { globalThis.__refuse = [null, ['SecurityError', 'not here']] })
+    await e.page.click('#signin-button')
+    await errorIs(e.page, 'not here')
+    assert.equal(await e.page.isHidden('#signin-again'), true)
+    // A cancel of the press's only call (the passkey kept, found by the press before): a cancel, as before.
+    await idle(e.page)
+    await go(e.page, { ...request, state: 'P-6' })
+    await e.page.evaluate(() => { globalThis.__refuse = [['NotAllowedError', 'cancelled']] })
+    await e.page.click('#signin-button')
+    await errorIs(e.page, 'Cancelled.')
+    assert.equal(await e.page.isHidden('#signin-again'), true)
+  } finally { await t.close() }
+})
+
+// R2 (scenarios 107-108) across the two presses: what the witness says of a recovery while one more press is waited
+// for is checked at that press, with nothing awaited before the passkey; said, and nothing asked of the passkey.
+test('one passkey call to a press (Safari): a recovery notice that arrives while one more press is waited for is said at that press, and nothing is signed', { timeout: 180_000 }, async () => {
+  const t = await open({ init: ONE_CALL_A_PRESS })
+  try {
+    const { path, earlier, credentials } = await underNotice(t)
+    const b = await t.device()
+    await b.context.route('https://app.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
+    const seen = []
+    await b.context.exposeFunction('__record', (call) => { seen.push(call) })
+    await b.cdp.send('WebAuthn.addCredential', { authenticatorId: b.authenticatorId, credential: credentials[0] })
+    // Until the signing is refused, the witness's records are served as they were before the notice (a network may
+    // serve old records); from then on, as they are.
+    await b.page.route(`**${path}`, (route) => seen.some((x) => x.refused !== null) ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(earlier) }))
+    const signin = { v: 1, agent: 'drive', subject: SUBJECT, aud: 'https://node.example', scopes: ['store.ref'], days: 1, return: 'https://app.example/drive/', state: 'R-1' }
+    await b.page.goto('about:blank')
+    await b.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(signin)).toString('base64url'))
+    await b.page.waitForSelector('#signin:not([hidden])')
+    await b.page.click('#signin-button')
+    await b.page.waitForSelector('#signin-again:not([hidden])')
+    // (No notice was said at the press: proceed would have said it, and not gone on to sign.)
+    // The witness asked again as the press is waited for: the notice is shown.
+    await b.page.waitForSelector('#recovery-notice:not([hidden])')
+    await b.page.click('#signin-sign')
+    await errorIs(b.page, "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in.")
+    await idle(b.page)
+    assert.deepEqual(seen.map((x) => [x.m, x.refused]), [['get', null], ['get', 'NotAllowedError']], 'no passkey call at that press')
+    assert.deepEqual([await b.page.isHidden('#signin-again'), await b.page.isHidden('#signin-button'), new URL(b.page.url()).origin], [true, false, t.site.origin])
+    // Seen, the notice is signed past by the next press, as proceed allows: one press, one call.
+    await b.page.click('#signin-button')
+    await b.page.waitForURL((u) => u.origin === 'https://app.example')
+    assert.deepEqual(seen.slice(2).map((x) => [x.m, x.refused]), [['get', null]])
   } finally { await t.close() }
 })
 

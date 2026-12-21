@@ -49,6 +49,17 @@ const TWINS = [
   ['incoming-when-at-notice', 'the passkey a recovery adds is told it is ready when the notice was given', [["inTime(state.recovering.at + state.recovery.window, now, ['Ready", "inTime(state.recovering.at, now, ['Ready"]], 'notice.js'],
   ['incoming-told-stop', 'the passkey a recovery adds is told, as the account is, that it can stop it', [["const said = own ? recoveryNoticeOf(under, Date.now()) : recoveryIncomingOf(under, Date.now())", "const said = recoveryNoticeOf(under, Date.now())"]], 'page.js'],
   ['incoming-proceed-told-stop', 'the passkey a recovery adds, told of it at the press, is told to choose Not you?', [["const incoming = now !== 'unchecked' && ", "const incoming = false && "]], 'page.js'],
+  ['one-press-any-cancel', "a cancel of a press's only passkey call is offered one more press, not said as a cancel", [["if (spent && e.name === 'NotAllowedError')", "if (e.name === 'NotAllowedError')"]], 'page.js'],
+  ['one-press-any-error', "any refusal after a passkey was made or found is offered one more press", [["if (spent && e.name === 'NotAllowedError')", "if (spent)"]], 'page.js'],
+  ['one-press-retried', "a signing refused after a passkey was made or found is asked again unpressed", [["    if (spent && e.name === 'NotAllowedError') awaitPress()\n", "    if (spent && e.name === 'NotAllowedError') { awaitPress(); signDelegation() }\n"]], 'page.js'],
+  ['one-press-reviews-again', "the one more press reviews again, signing other bytes than those refused", [["  if (!unsaid(waited)) signDelegation()\n})", "  if (!unsaid(waited)) proceed(told())\n})"]], 'page.js'],
+  ['one-press-create-unspent', "the press that made a passkey is not counted as having had its call", [["await proceed(null, made)", "await proceed(null, false)"]], 'page.js'],
+  ['one-press-discover-unspent', "the press that found a passkey is not counted as having had its call", [["const spent = root === null", "const spent = false"]], 'page.js'],
+  ['one-press-button-shown', "while one more press is waited for, the sign-in button is offered too", [[" || !$('signin-again').hidden", ""]], 'page.js'],
+  ['one-press-notice-passed', "a recovery notice that arrives while one more press is waited for is passed over at that press", [["  if (!unsaid(waited)) signDelegation()", "  signDelegation()"]], 'page.js'],
+  ['one-press-not-asked', "the witness is not asked again while one more press is waited for", [["  waited = told()\n  notice()\n", "  waited = told()\n"]], 'page.js'],
+  ['signin-words-stored', "with a passkey here the button says Continue with a passkey; without one, Allow", [["root === null ? 'Continue with a passkey'", "root !== null ? 'Continue with a passkey'"]], 'page.js'],
+  ['signin-next-always', "the line that one is made next is shown with a passkey here too", [["  $('signin-next').hidden = own || root !== null || old\n", "  $('signin-next').hidden = own || old\n"]], 'page.js'],
   ['notice-not-shown', 'a recovery under notice is not shown', [["  $('recovery-notice').hidden = under === null\n", "  $('recovery-notice').hidden = true\n"]], 'page.js'],
   ['possession-over-record', "a party shows its passkey is held by signing the record's own id, which its card's salt makes a recovery signature", [["{ record: possessionId(record), rpId, origin, key: p.key }", "{ record, rpId, origin, key: p.key }"]], "records.js"],
   ['proof-signs-record', "the party's page signs the code itself, not its possession value", [["    pending.proof = { id: possessionId(record) }\n", "    pending.proof = { id: record }\n"]], "page.js"],
@@ -62,7 +73,7 @@ const TWINS = [
   ['designate-edit-keeps-review', "an edit of the cards leaves the reviewed designation signable", [["'cosign-payload', 'party-cards', 'recovery-days',", "'cosign-payload', 'recovery-days',"]], "page.js"],
   ['designation-review-hides-it', "a designation is reviewed without the designation it states (I4)", [["    $('designate-recovery').textContent = designation(c.body.recovery)\n", ""]], "page.js"],
   ['workers-raw', "workers stored as what JSON cannot write are taken for a browser that gave the page no storage", [["const text = (held) => JSON.stringify({ rev: revOf(held), workers: workersOf(held) })", "const text = (held) => JSON.stringify(held)"]], "page.js"],
-  ["late-refusal-delegation", "a passkey's refusal that comes after its worker's review was withdrawn is said", [["if (pending.delegation === r) fail(e) }", "fail(e) }"]], "page.js"],
+  ["late-refusal-delegation", "a passkey's refusal that comes after its worker's review was withdrawn is said", [["if (pending.delegation !== r) return // nor is a late refusal of what was withdrawn", ""]], "page.js"],
   ["late-refusal-renewal", "a passkey's refusal that comes after its renewal was withdrawn is said", [["if (pending.renewal === r) fail(e) }", "fail(e) }"]], "page.js"],
   ["late-refusal-cosign", "a passkey's refusal that comes after its co-signing was withdrawn is said", [["if (pending.cosign === c) fail(e); return }", "fail(e); return }"]], "page.js"],
   ["late-refusal-recover", "a passkey's refusal that comes after its recovery request was withdrawn is said", [["if (pending.recover === c) fail(e); return }", "fail(e); return }"]], "page.js"],
@@ -168,8 +179,8 @@ const TWINS = [
   ['cosign-unfollowed', "a joining passkey co-signs a change that does not follow the identity's membership", [["    if (c.body.prev !== now.membership && !(now.pending && c.id === now.membership)) throw new Error(\"that change does not follow the identity's current membership\")\n", '']], 'page.js'],
   ['cosign-removes-unsaid', 'a joining passkey is not told the passkeys a change removes', [["$('cosign-removed').textContent = listed(before.filter((x) => !c.body.roots.includes(x)))", "$('cosign-removed').textContent = 'none'"]], 'page.js'],
   ['answered-one-slot', "an answer about another root forgets what was read of this one", [["  if (records !== null) answered.set(askedOf(r), records)\n", "  if (records !== null) { answered.clear(); answered.set(askedOf(r), records) }\n"]], 'page.js'],
-  ['signin-unasked', 'the sign-in shortcut signs without asking about a recovery', [["  notice()\n  for (let p; p !== latest;) { p = latest; await p }\n  const now = told()\n", "  const now = told()\n"]], 'page.js'],
-  ['signin-stops-always', 'the sign-in shortcut stops at a recovery already shown', [["  if (now !== null && now !== before) {\n", "  if (now !== null) {\n"]], 'page.js'],
+  ['signin-unasked', 'the sign-in shortcut signs without asking about a recovery', [["  notice()\n  for (let p; p !== latest;) { p = latest; await p }\n  if (unsaid(before)) return\n", "  if (unsaid(before)) return\n"]], 'page.js'],
+  ['signin-stops-always', 'the sign-in shortcut stops at a recovery already shown', [["  if (now === null || now === before) return false\n", "  if (now === null) return false\n"]], 'page.js'],
   ['recheck-over-membership', 'a recheck counts what a party signed over the membership, at any time', [["shows(p, t, { record: code, rpId, origin: ORIGIN })", "shows(p, t, { record: current.membership, rpId, origin: ORIGIN })"]], 'page.js'],
   ['recheck-code-reused', 'a recheck code counts again after it was used', [["    recheckCode = freshValue()\n", '']], 'page.js'],
   ['cosign-settled', 'a joining passkey is shown a change that has already settled, as if it asked a signature', [["!(now.pending && c.id === now.membership)", "c.id !== now.membership"]], 'page.js'],
@@ -221,7 +232,7 @@ const TWINS = [
   ['late-refusal-shown', "a refusal of a worker's review already withdrawn is shown", [["    $('review-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) failField(e) }", "    $('review-panel').hidden = false\n  } catch (e) { failField(e) }"]], 'page.js'],
   ['renew-late-refusal-shown', "a refusal of a renewal already withdrawn is shown", [["    $('renew-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('renew-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
   ['add-late-refusal-shown', "a refusal of a new passkey's review already withdrawn is shown", [["    $('add-panel').hidden = false\n  } catch (e) { if (asked === withdrawals) fail(e) }", "    $('add-panel').hidden = false\n  } catch (e) { fail(e) }"]], 'page.js'],
-  ['create-loser-registers', "a Create that found another tab's root there goes on to register it", [["    if (!await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))) return\n", "    await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))\n"]], 'page.js'],
+  ['create-loser-registers', "a Create that found another tab's root there goes on to register it", [["    if (!await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))) return true\n", "    await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))\n"]], 'page.js'],
   ['registration-marks-any-root', 'a registration marks whatever root the tab holds when the witness answers', [["keepRoot(r, (kept) => ({ ...kept, registered: true }))", "keepRoot(root, (kept) => ({ ...kept, registered: true }))"]], 'page.js'],
   ['registration-said-unmade', 'a registration is said to be made when its root was no longer there', [["    if (await keepRoot(r, (kept) => ({ ...kept, registered: true }))) $('status').textContent", "    await keepRoot(r, (kept) => ({ ...kept, registered: true })); $('status').textContent"]], 'page.js'],
   ['cosign-sent-unkept', 'a co-signature that could not be kept is sent all the same', [["    if (!await keepRoot(mine, (kept) => ({ ...kept, cosigned: rootSigned(c.payload, mine.id, a) }))) return\n", "    await keepRoot(mine, (kept) => ({ ...kept, cosigned: rootSigned(c.payload, mine.id, a) }))\n"]], 'page.js'],
@@ -280,7 +291,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 211, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 222, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -289,7 +300,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
       assert.ok(r.pass >= 14, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 211, 'twin count')
+    assert.equal(jobs.length, 222, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

@@ -304,7 +304,7 @@ function signinView (joining) {
   const unsettled = !old && isFor(known) && known.state !== null && !known.state.authority.includes(root.id)
   $('signin-old').hidden = !old
   $('signin-unsettled').hidden = !unsettled
-  $('signin-button').hidden = old || unsettled
+  $('signin-button').hidden = old || unsettled || !$('signin-again').hidden
   for (const id of ['signin-back', 'signin-later']) { $(id).href = request.from; $(id).textContent = host(request.from) }
   for (const id of ['create', 'joining', 'identity', 'add-root', 'authorise', 'recovery', 'party', 'renew', 'request-waiting', 'request', 'apps', 'safe', 'advanced', 'recovery-more']) $(id).hidden = true
   // In words: the app's own names for its agent and its scopes (`paperstream.suggest-edits` says "suggest edits").
@@ -316,7 +316,9 @@ function signinView (joining) {
   $('signin-title').textContent = old ? 'This request is too old to answer.' : own ? `Sign in to ${appName(request.agent, audiencesOf(request))}`
     : `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
   $('signin-what').textContent = root === null && !own ? 'You use your passkey for this page.' : ''
-  $('signin-button').textContent = own ? 'Continue' : 'Allow with your passkey'
+  // With no passkey here the press first looks for one, and makes none: the way to make one is offered after it.
+  $('signin-button').textContent = own ? 'Continue' : root === null ? 'Continue with a passkey' : 'Allow with your passkey'
+  $('signin-next').hidden = own || root !== null || old
   if (own) $('signin-button').focus() // Enter presses it (Safari asks for a press before the passkey)
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
@@ -488,7 +490,7 @@ function withdraw () {
   pending.proof = null
   pending.recover = null
   pending.rescue = null
-  for (const id of ['review-panel', 'handoff', 'add-panel', 'add-handoff', 'cosign-panel', 'renew-panel', 'renew-handoffs', 'designate-panel', 'designate-handoff', 'recovery-cosign-panel', 'proof-panel', 'proof', 'recover-panel', 'rescue-panel', 'card']) $(id).hidden = true
+  for (const id of ['review-panel', 'handoff', 'add-panel', 'add-handoff', 'cosign-panel', 'renew-panel', 'renew-handoffs', 'designate-panel', 'designate-handoff', 'recovery-cosign-panel', 'proof-panel', 'proof', 'recover-panel', 'rescue-panel', 'card', 'signin-again']) $(id).hidden = true
   $('error').textContent = ''
   for (const id of FIELDS) { $(`${id}-error`).textContent = ''; $(`${id}-error`).hidden = true }
 }
@@ -516,9 +518,10 @@ async function create (joining) {
     const r = rootRecord(c.response.getPublicKey(), c.response.getPublicKeyAlgorithm(), rpId)
     // Kept before the witness is asked, so that a failed registration is retried with this root, not a new passkey.
     // If another tab's root is there instead, it is that tab's to register, or not: it may be joining.
-    if (!await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))) return
+    if (!await keepRoot(null, () => ({ ...r, credential: b64u(c.rawId), joining, registered: false }))) return true
   } catch (e) { fail(e); return }
   if (!joining) await register()
+  return true // a passkey was made: the press that asked for it has had its passkey call (signDelegation)
 }
 
 // A root of its own identity not yet known to be registered with the witness (one stored before this was kept,
@@ -610,7 +613,8 @@ for (const id of FIELDS.slice(0, 4)) {
   })
 }
 
-async function signDelegation () {
+// `spent`: this press has had a passkey call already (one made, or one found, for the sign-in view).
+async function signDelegation (spent = false) {
   const r = pending.delegation
   if (r === null || lapsed(r.delegations) || await changedElsewhere()) return
   $('error').textContent = ''
@@ -641,9 +645,33 @@ async function signDelegation () {
       const first = secret ? prfOutput(s.extensions.prf?.results?.first) : null
       location.assign(answer(request, lines, first === null ? null : await sealSecret(first, request)))
     }
-  } catch (e) { if (pending.delegation === r) fail(e) } // nor is a late refusal of what was withdrawn
+  } catch (e) {
+    if (pending.delegation !== r) return // nor is a late refusal of what was withdrawn
+    // A browser may allow one passkey call to a press (Safari): one refused after this press's first is not taken as
+    // a cancel. The same signing, of what was reviewed, waits for a press of its own (signin-sign); nothing is retried.
+    if (spent && e.name === 'NotAllowedError') awaitPress()
+    else fail(e)
+  }
 }
 $('sign').addEventListener('click', () => signDelegation())
+// What the page said of a recovery when it began to wait for that press, and the witness asked again (R2): a press
+// checks it with nothing awaited before the passkey, as proceed does with what it has.
+let waited = null
+function awaitPress () {
+  waited = told()
+  notice()
+  $('signin-again').hidden = false
+  show()
+}
+// That press: the review kept, signed as it would have been, unless a recovery is said that was not then; the page
+// never presses it, nor reads the request again.
+$('signin-sign').addEventListener('click', () => {
+  // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent while the document stops clicks in hidden parts
+  if (!activeSignin() || $('signin-again').hidden) return
+  $('signin-again').hidden = true
+  show()
+  if (!unsaid(waited)) signDelegation()
+})
 
 // The sign-in view's button. With no identity here, the passkey the platform offers for this site is asked first,
 // over a fresh value that is no record's id; the identity it is the first root of is opened as by its id. Then the
@@ -670,28 +698,32 @@ async function discover () {
 }
 // What the page says of a recovery of the root held: the notice's record, that the witness could not be asked, or nothing.
 const told = () => isFor(unchecked) ? 'unchecked' : isFor(noticed) ? noticed.state.recovering.record : null
+// Whether the page says of a recovery what it did not say at `before`: if so that is said, to be signed past by another
+// press, and true.
+function unsaid (before) {
+  const now = told()
+  if (now === null || now === before) return false
+  const incoming = now !== 'unchecked' && !noticed.state.roots.includes(root.id) ? recoveryIncomingOf(noticed.state, Date.now()) : null // the passkey the reset adds
+  fail(new Error(now === 'unchecked' ? "Couldn't check your account just now. Ask again, or press the button again to sign in."
+    : incoming !== null ? `${incoming.what} ${incoming.when}` : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
+  return true
+}
 // `before`: what was said when the button was pressed. The witness is asked about a recovery of the root before
 // anything is signed, and what it says that was not said then is shown, not passed over: the person signs in with
 // another press (R2, scenarios 107-108; the page leaves once it has signed).
-async function proceed (before) {
+async function proceed (before, spent) {
   if (root === null) return
   if (root.joining === true) { fail(new Error('Not ready on this computer yet. Try again later.')); return }
   // A check another overtook (a second press, a change in another tab) kept no answer: the latest is awaited (#255).
   notice()
   for (let p; p !== latest;) { p = latest; await p }
-  const now = told()
-  if (now !== null && now !== before) {
-    const incoming = now !== 'unchecked' && !noticed.state.roots.includes(root.id) ? recoveryIncomingOf(noticed.state, Date.now()) : null // the passkey the reset adds
-    fail(new Error(now === 'unchecked' ? "Couldn't check your account just now. Ask again, or press the button again to sign in."
-      : incoming !== null ? `${incoming.what} ${incoming.when}` : "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in."))
-    return
-  }
+  if (unsaid(before)) return
   if (unregistered()) {
     await register()
     if (unregistered()) return
   }
   await review()
-  await signDelegation() // nothing, if the review was refused
+  await signDelegation(spent) // nothing, if the review was refused
 }
 // The sign-in shortcuts review and sign in one click. Only the visible app-request view authorises that shortcut:
 // a scripted click on a hidden button must not create the review it needs (scenario 97).
@@ -704,6 +736,7 @@ $('signin-button').addEventListener('click', async () => {
   const before = told()
   $('error').textContent = ''
   $('signin-new').hidden = true
+  const spent = root === null // the passkey found first (discover) is this press's passkey call
   if (root === null) {
     try {
       await discover()
@@ -713,13 +746,13 @@ $('signin-button').addEventListener('click', async () => {
       return
     }
   }
-  await proceed(before)
+  await proceed(before, spent)
 })
 $('signin-create').addEventListener('click', async () => {
   // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent while the document stops clicks in hidden parts
   if (!activeSignin() || $('signin-new').hidden) return
-  await create(false)
-  await proceed(null)
+  const made = await create(false)
+  await proceed(null, made)
 })
 // Already an identity on another device: this one joins it, and is shown its join until it has joined (signinView).
 // Pressed only where it is shown: a click on a hidden control stops at the document (below).
