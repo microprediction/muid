@@ -58,6 +58,8 @@ const TWINS = [
   ['one-press-button-shown', "while one more press is waited for, the sign-in button is offered too", [[" || !$('signin-again').hidden", ""]], 'page.js'],
   ['one-press-notice-passed', "a recovery notice that arrives while one more press is waited for is passed over at that press", [["  if (!unsaid(waited)) signDelegation()", "  signDelegation()"]], 'page.js'],
   ['one-press-not-asked', "the witness is not asked again while one more press is waited for", [["  waited = told()\n  notice()\n", "  waited = told()\n"]], 'page.js'],
+  ['signin-words-stored', "with a passkey here the button says Continue with a passkey; without one, Allow", [["root === null ? 'Continue with a passkey'", "root !== null ? 'Continue with a passkey'"]], 'page.js'],
+  ['signin-next-always', "the line that one is made next is shown with a passkey here too", [["  $('signin-next').hidden = own || root !== null || old\n", "  $('signin-next').hidden = own || old\n"]], 'page.js'],
   ['notice-not-shown', 'a recovery under notice is not shown', [["  $('recovery-notice').hidden = under === null\n", "  $('recovery-notice').hidden = true\n"]], 'page.js'],
   ['possession-over-record', "a party shows its passkey is held by signing the record's own id, which its card's salt makes a recovery signature", [["{ record: possessionId(record), rpId, origin, key: p.key }", "{ record, rpId, origin, key: p.key }"]], "records.js"],
   ['proof-signs-record', "the party's page signs the code itself, not its possession value", [["    pending.proof = { id: possessionId(record) }\n", "    pending.proof = { id: record }\n"]], "page.js"],
@@ -289,7 +291,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     // MUID_TWIN_TARGETS_ONLY=1 makes every twin, each checking that its targets occur once, and runs none: every
     // pull request does this (tests/guards/twin-targets.test.mjs), the twins themselves running nightly.
     if (process.env.MUID_TWIN_TARGETS_ONLY === '1') {
-      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 220, 'twin count')
+      assert.equal(TWINS.map(([name, , edits, file]) => generate(name, edits, file)).length, 222, 'twin count')
       return
     }
     await t.test('control: an unmodified copy, run from outside the repository, passes', async () => {
@@ -298,7 +300,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
       assert.ok(r.pass >= 14, `control: only ${r.pass} tests ran`)
     })
     const jobs = TWINS.map(([name, why, edits, file]) => [name, why, generate(name, edits, file)])
-    assert.equal(jobs.length, 220, 'twin count')
+    assert.equal(jobs.length, 222, 'twin count')
     const results = []
     const queue = part(jobs)
     assert.ok(queue.length > 0, 'this part has twins')

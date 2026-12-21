@@ -316,7 +316,9 @@ function signinView (joining) {
   $('signin-title').textContent = old ? 'This request is too old to answer.' : own ? `Sign in to ${appName(request.agent, audiencesOf(request))}`
     : `${request.agent} (via ${host(request.from)}) wants to ${new Intl.ListFormat('en').format(words)}, for ${days}.`
   $('signin-what').textContent = root === null && !own ? 'You use your passkey for this page.' : ''
-  $('signin-button').textContent = own ? 'Continue' : 'Allow with your passkey'
+  // With no passkey here the press first looks for one, and makes none: the way to make one is offered after it.
+  $('signin-button').textContent = own ? 'Continue' : root === null ? 'Continue with a passkey' : 'Allow with your passkey'
+  $('signin-next').hidden = own || root !== null || old
   if (own) $('signin-button').focus() // Enter presses it (Safari asks for a press before the passkey)
   $('signin-agent').textContent = request.agent
   $('signin-aud').textContent = audiencesOf(request).join(' ')
