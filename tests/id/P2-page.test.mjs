@@ -5215,14 +5215,12 @@ test('one passkey call to a press (Safari): a recovery notice that arrives while
     await b.page.goto(t.site.origin + '/id/#muid-request=' + Buffer.from(JSON.stringify(signin)).toString('base64url'))
     await b.page.waitForSelector('#signin:not([hidden])')
     await b.page.click('#signin-button')
-    await b.page.waitForSelector('#signin-again:not([hidden])')
-    // (No notice was said at the press: proceed would have said it, and not gone on to sign.)
-    // The witness asked again as the press is waited for: the notice is shown.
+    // (No notice was said at the first press: proceed would have said it, and not gone on to sign.)
+    // The witness is asked again as the fallback begins. Until it answers, no extra signing press is offered.
     await b.page.waitForSelector('#recovery-notice:not([hidden])')
-    await b.page.click('#signin-sign')
     await errorIs(b.page, "Your account is being reset, shown above. If that wasn't you, choose Not you?; otherwise press the button again to sign in.")
     await idle(b.page)
-    assert.deepEqual(seen.map((x) => [x.m, x.refused]), [['get', null], ['get', 'NotAllowedError']], 'no passkey call at that press')
+    assert.deepEqual(seen.map((x) => [x.m, x.refused]), [['get', null], ['get', 'NotAllowedError']], 'no passkey call while the recovery check is pending')
     assert.deepEqual([await b.page.isHidden('#signin-again'), await b.page.isHidden('#signin-button'), new URL(b.page.url()).origin], [true, false, t.site.origin])
     // Seen, the notice is signed past by the next press, as proceed allows: one press, one call.
     await b.page.click('#signin-button')
