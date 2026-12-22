@@ -657,9 +657,13 @@ $('sign').addEventListener('click', () => signDelegation())
 // What the page said of a recovery when it began to wait for that press, and the witness asked again (R2): a press
 // checks it with nothing awaited before the passkey, as proceed does with what it has.
 let waited = null
-function awaitPress () {
+async function awaitPress () {
   waited = told()
   notice()
+  // An extra click is not offered until that check has published an answer. It is a new trusted user press, not an
+  // activation retained across this wait; a new notice or an unchecked check is shown instead (R2).
+  for (let p; p !== latest;) { p = latest; await p }
+  if (unsaid(waited)) return
   $('signin-again').hidden = false
   show()
 }
