@@ -10,7 +10,7 @@
     ]
   },
   "mutate": [
-    "id/page.js:965-1006"
+    "id/page.js:969-1010"
   ],
   "coverageAnalysis": "off",
   "thresholds": {
