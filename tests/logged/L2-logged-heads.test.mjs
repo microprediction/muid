@@ -369,6 +369,7 @@ test('no head is served at maxHeadAge old: one standing in after an idle spell, 
     s.at(BASE + 99 + 250)
     assert.deepEqual(await s.get(HEAD), UNLOGGED)
     assert.equal(inner.entries().length, appended, 'nothing signed while the log publishes nothing')
+    // The clock is set back here only for the test, so the head signed at 99 s is still young enough to be shown.
     s.at(BASE + 100)
     s.replace(() => inner)
     const next = await s.get(HEAD)
