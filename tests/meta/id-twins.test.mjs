@@ -260,7 +260,8 @@ function run (dir) {
     child.on('close', (code) => {
       clearTimeout(stop)
       const count = (k) => Number((out.match(new RegExp(`^# ${k} (\\d+)`, 'm')) ?? [])[1] ?? NaN)
-      resolve({ code, pass: count('pass'), fail: count('fail'), failed: (out.match(/^\s*not ok \d+ - .+$/gm) ?? []).map((l) => l.trim()) })
+      // The tail of the output goes with the result, so a suite that did not run normally says why.
+      resolve({ code, pass: count('pass'), fail: count('fail'), failed: (out.match(/^\s*not ok \d+ - .+$/gm) ?? []).map((l) => l.trim()), tail: out.slice(-2000) })
     })
   })
 }
@@ -315,7 +316,7 @@ test('id page broken twins', { timeout: 7_200_000 }, async (t) => {
     for (const [name, why, r] of results) {
       await t.test(`twin ${name} is caught (${why})`, () => {
         assert.notEqual(r.code, 0, `the suite passed against twin ${name}`)
-        assert.ok(r.pass > 0 && r.fail > 0, `twin ${name}: the suite did not run normally (pass ${r.pass}, fail ${r.fail})`)
+        assert.ok(r.pass > 0 && r.fail > 0, `twin ${name}: the suite did not run normally (pass ${r.pass}, fail ${r.fail}); its output ended:\n${r.tail}`)
       })
     }
   } finally {
